@@ -135,6 +135,18 @@ in
                   ];
                 };
 
+                # cpak (desktop/cpak.nix): sessões registradas e o ledger de
+                # integridade da autoridade de sistema (/var/lib/cpak/sessions e
+                # integrity/v1), que não podem sumir com o "/" efêmero. Os
+                # pacotes ficam no home de cada usuário (~/.local/share/cpak).
+                "@cpak" = {
+                  mountpoint = "/var/lib/cpak";
+                  mountOptions = [
+                    "compress=zstd"
+                    "noatime"
+                  ];
+                };
+
                 # Btrfs snapshots — for future backups (snapper, timeshift, etc.)
                 "@snapshots" = {
                   mountpoint = "/.snapshots";

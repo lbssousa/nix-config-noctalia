@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "cpak": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796674928,
+        "narHash": "sha256-U9J5pdi1j0ONJ9pFbF1+bOfZUYTgzE9wSchmaUOoa/s=",
+        "owner": "Containerpak",
+        "repo": "cpak",
+        "rev": "dfe2c0c687617b19cd0492b6ebab609ec93aab49",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Containerpak",
+        "ref": "v2",
+        "repo": "cpak",
+        "type": "github"
+      }
+    },
     "crane": {
       "locked": {
         "lastModified": 1789760033,
@@ -396,6 +417,7 @@
     },
     "root": {
       "inputs": {
+        "cpak": "cpak",
         "disko": "disko",
         "flake-parts": "flake-parts",
         "home-manager": "home-manager",

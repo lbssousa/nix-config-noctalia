@@ -83,7 +83,7 @@ Depois da confirmação, o script:
 2. grava o disco em `modules/hosts/<host>/default.nix`;
 3. particiona com o disko (`--flake .#<host>`): ESP + LUKS (`crypted`) → LVM
    (`root_vg`: swap para hibernação + btrfs com `@home @nix @persist @log
-   @containers @snapshots`); `/` é tmpfs;
+   @containers @cpak @snapshots`); `/` é tmpfs;
 4. cria `modules/users/<usuario>.nix` para usuários novos (a partir de
    `modules/users/_template.nix.in`) — o nome completo vem do `nix-secrets`;
 5. não cria chaves do Secure Boot: o lanzaboote as gera no primeiro boot
