@@ -52,84 +52,50 @@
         systemctl --user set-environment XCURSOR_THEME="$theme" || true
       '';
 
-      # Script hook para definir o wallpaper do Bluefin de acordo com o mês do ano
-      # (01-bluefin em janeiro até 12-bluefin em dezembro) e sincronizar pares
-      # diurno/noturno (day/night) quando o tema ou o período solar alternar.
-      wallpaperPairSync = pkgs.writeShellScript "noctalia-wallpaper-pair-sync" ''
-        set -euo pipefail
-
-        # 1. Determina o modo atual (light ou dark)
-        mode="''${NOCTALIA_THEME_MODE:-}"
-        if [ -z "$mode" ]; then
-          mode=$(${pkgs.noctalia}/bin/noctalia msg theme-mode-get 2>/dev/null || true)
-          mode="''${mode//$'\n'/}"
-        fi
-
-        case "$mode" in
-          light) period="day" ;;
-          dark) period="night" ;;
-          *) period="night" ;;
-        esac
-
-        # 2. Mês atual em dois dígitos (01 a 12)
-        month=$(date +%m)
-
-        # 3. Caminho alvo do wallpaper bluefin correspondente ao mês e período
-        wallpapers_dir="${config.xdg.userDirs.pictures}/Wallpapers/bluefin"
-        target_wp="$wallpapers_dir/$period/$month-bluefin.jpg"
-
-        [ -f "$target_wp" ] || exit 0
-
-        noctalia=${pkgs.noctalia}/bin/noctalia
-
-        # 4. Padrão e, por cima, cada monitor conectado: um wallpaper por
-        # monitor ([wallpaper.monitors.<conector>] no estado da Noctalia)
-        # vence o padrão, e wallpaper-set sem conector não o substitui.
-        sync_wp() {
-          local curr
-          curr=$("$noctalia" msg wallpaper-get "$@" 2>/dev/null || true)
-          curr="''${curr//$'\n'/}"
-          if [ "$curr" != "$target_wp" ]; then
-            "$noctalia" msg wallpaper-set "$@" "$target_wp" || true
-          fi
-        }
-
-        sync_wp
-        for status in /sys/class/drm/card*-*/status; do
-          [ -r "$status" ] || continue
-          [ "$(cat "$status")" = connected ] || continue
-          connector=$(basename "$(dirname "$status")")
-          sync_wp "''${connector#card*-}"
-        done
-      '';
+      # Wallpapers dinâmicos (desktop/wallpapers.nix): pares day/night pelo
+      # modo claro/escuro (o bluefin também pelo mês) e os do GNOME pelo
+      # horário. O conjunto é o da imagem escolhida no painel, por monitor.
+      dynamicWallpaper = pkgs.writers.writePython3Bin "noctalia-dynamic-wallpaper" {
+        flakeIgnore = [ "E501" ];
+        makeWrapperArgs = [
+          "--set"
+          "NOCTALIA"
+          (lib.getExe pkgs.noctalia)
+          "--set"
+          "WALLPAPERS_DIR"
+          "${config.xdg.userDirs.pictures}/Wallpapers"
+        ];
+      } (builtins.readFile ../../packages/_dynamic-wallpapers/noctalia-dynamic-wallpaper.py);
+      dynamicWallpaperExe = lib.getExe dynamicWallpaper;
 
       # Hook de troca de modo claro/escuro (e de início da shell): wallpaper e
       # cursor do período.
       themeModeSync = pkgs.writeShellScript "noctalia-theme-mode-sync" ''
         ${cursorModeSync} || true
-        exec ${wallpaperPairSync}
+        exec ${dynamicWallpaperExe}
       '';
     in
     {
-      # Serviço e timer para garantir a transição de wallpaper na virada do mês
-      systemd.user.services.noctalia-monthly-wallpaper = {
+      # A cada 5 minutos: os horários dos dinâmicos e a virada do mês do
+      # bluefin. Sem conjunto dinâmico ativo, não muda nada.
+      systemd.user.services.noctalia-dynamic-wallpaper = {
         Unit = {
-          Description = "Sincronização do wallpaper mensal do Bluefin";
+          Description = "Wallpapers dinâmicos da Noctalia";
           PartOf = [ "graphical-session.target" ];
         };
         Service = {
           Type = "oneshot";
-          ExecStart = "${wallpaperPairSync}";
+          ExecStart = dynamicWallpaperExe;
         };
       };
 
-      systemd.user.timers.noctalia-monthly-wallpaper = {
+      systemd.user.timers.noctalia-dynamic-wallpaper = {
         Unit = {
-          Description = "Temporizador diário para troca mensal do wallpaper do Bluefin";
+          Description = "Wallpapers dinâmicos da Noctalia (a cada 5 minutos)";
           PartOf = [ "graphical-session.target" ];
         };
         Timer = {
-          OnCalendar = "daily";
+          OnCalendar = "*:0/5";
           Persistent = true;
         };
         Install = {
@@ -175,18 +141,20 @@
             security_key = false;
           };
 
-          # Diretórios de wallpapers (com pastas separadas para modo claro e escuro).
+          # Uma pasta só nos dois modos: o painel não sai dela, e os conjuntos
+          # (bluefin, nixos, dinamicos/...) precisam ficar à vista. A troca
+          # day/night é do noctalia-dynamic-wallpaper.
           wallpaper = {
             directory = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers";
-            directory_light = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers/bluefin/day";
-            directory_dark = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers/bluefin/night";
             default.path = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers/bluefin/night/01-bluefin.jpg";
           };
 
-          # Hooks para sincronização do wallpaper em pares diurno/noturno.
+          # Wallpapers dinâmicos: no início, na troca de modo e quando se
+          # escolhe uma imagem (já entra a do horário ou do modo).
           hooks = {
             theme_mode_changed = "${themeModeSync}";
             started = "${themeModeSync}";
+            wallpaper_changed = dynamicWallpaperExe;
           };
 
           shell = {

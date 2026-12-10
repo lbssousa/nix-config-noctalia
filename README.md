@@ -95,6 +95,19 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 - **Configurações > Segurança** (patch da Noctalia): digitais, login com a chave
   FIDO2/U2F (pam_u2f), a chave OpenPGP do cartão e as chaves SSH residentes da
   YubiKey, com atalho na central de controle e em Mod+Ctrl+K.
+- **Wallpapers** em `~/Imagens/Wallpapers`, com troca automática pelo
+  `noctalia-dynamic-wallpaper` (hooks da Noctalia e timer de 5 minutos). Basta
+  escolher no painel uma imagem do conjunto, por monitor; imagens fora deles
+  ficam fixas.
+  - `bluefin/`: pelo modo claro/escuro e pelo mês. É o padrão.
+  - `nixos/`: o padrão do NixOS no GNOME, `simple-blue` no claro e
+    `simple-dark-gray` no escuro.
+  - `dinamicos/`: 149 wallpapers dinâmicos do GNOME, por horário do dia, de
+    [Chillsmeit/linux-dynamic-wallpapers](https://github.com/Chillsmeit/linux-dynamic-wallpapers)
+    (fork de [saint-13/Linux_Dynamic_Wallpapers](https://github.com/saint-13/Linux_Dynamic_Wallpapers)
+    com todos os conjuntos de lá). São ~1,6 GB, compilados localmente e fora do
+    Cachix, porque os repositórios não têm licença. `my.wallpapers.dynamicSets`
+    escolhe só alguns.
 - **Templates de tema** da Noctalia recolorem ghostty, kitty, foot, GTK, Qt,
   btop e Umbriel conforme a paleta ativa. Os aplicativos de terminal (alacritty,
   foot, ghostty, kitty e wezterm) usam sempre a variante escura.
