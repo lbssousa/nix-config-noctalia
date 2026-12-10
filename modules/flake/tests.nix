@@ -141,6 +141,8 @@
             };
 
             programs.fish.enable = true;
+            # O run0 pede a autorização ao polkit (ligado no sistema pela sessão gráfica).
+            security.polkit.enable = true;
             environment.systemPackages = [
               pkgs.jq
               pkgs.pamtester
