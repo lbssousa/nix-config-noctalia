@@ -1,6 +1,6 @@
 # Desbloqueio automático do LUKS pelo TPM2 (systemd-cryptenroll).
 #
-# Depois da instalação e do Secure Boot ativo, rode `scripts/enroll-tpm2.sh`:
+# Depois da instalação e do Secure Boot ativo, rode `just tpm2-enroll`:
 # PCRs 0+2+7 (firmware, option ROMs e estado do Secure Boot) mais o PCR 15
 # exigido em zero. Se as medições mudarem, o initrd pede a senha do LUKS.
 #
@@ -12,7 +12,7 @@
 # sistema já em execução conseguem obtê-la.
 #
 # A política (PCRs e valores) fica no token do LUKS, gravada pelo
-# enroll-tpm2.sh; o crypttab não repete a lista de PCRs.
+# `just tpm2-enroll`; o crypttab não repete a lista de PCRs.
 #
 # Chaves SSH no TPM (my.sshTpm.enable, home/security/ssh-tpm.nix): quem liga a
 # opção entra no grupo tss, dono do /dev/tpmrm0.

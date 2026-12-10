@@ -1386,7 +1386,7 @@ fi
 echo -e "    • Secure Boot: with the firmware in Setup Mode, the first boot creates the keys;"
 echo -e "      reboot once more so systemd-boot enrolls them, then enable Secure Boot in the"
 echo -e "      firmware if it did not turn on by itself (see ${BOLD}INSTALLATION.md${RESET} → 'Secure Boot')"
-echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}sudo scripts/enroll-tpm2.sh${RESET}"
+echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}just tpm2-enroll${RESET}"
 if [[ "$OPT_AGE_KEYS_FROM_VAULT" == "true" ]]; then
   echo -e "    • Personal age keys already installed from the vault (step 7b)."
 else
