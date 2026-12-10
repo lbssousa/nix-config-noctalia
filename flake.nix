@@ -49,6 +49,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # cpak (cpak.it): aplicativos de imagens OCI em sandbox rootless, com o
+    # módulo NixOS do próprio projeto (desktop/cpak.nix). Sem cache binário:
+    # compila localmente, com o nixpkgs deste flake.
+    cpak = {
+      url = "github:Containerpak/cpak/v2";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Repositórios de plugins da Noctalia, fixados no flake.lock e expostos à
     # shell como fontes "path" (somente leitura, sem git em tempo de execução).
     noctalia-plugins-official = {

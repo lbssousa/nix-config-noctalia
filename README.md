@@ -132,6 +132,12 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   (`github:noctalia-dev/luciole`), compilado no [cache binário](#cache-binário),
   e segue as cores da Noctalia pelo template que vem no pacote.
 - **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Sem Flatpak: os dados que estavam em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
+- **cpak** ([cpak.it](https://cpak.it)): aplicativos de imagens OCI em sandbox
+  rootless (namespaces, seccomp, Landlock), com integração ao desktop. Vem do
+  flake do próprio projeto (`github:Containerpak/cpak/v2`, `services.cpak`),
+  compilado localmente. Os pacotes ficam em `~/.local/share/cpak`, no `/home`.
+  O estado de sistema (sessões e ledger de integridade) fica em
+  `/var/lib/cpak`, no subvolume `@cpak`, porque o `/` é efêmero.
 - Do Omarchy 4.5: TCP BBR com fq e o escalonador kyber nos discos
   (`modules/nixos/core/kernel-tuning.nix`).
 - Agentes de IA para todos: Claude Code, OpenCode e Antigravity CLI (Antigravity IDE no perfil de abutre).
