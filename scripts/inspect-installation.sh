@@ -234,15 +234,18 @@ if [[ -f "$ROOT/boot/EFI/systemd/systemd-bootx64.efi" ]]; then
   ok "systemd-boot: bootloader binary present on the ESP"
 fi
 if compgen -G "$ROOT/boot/EFI/Linux/*.efi" >/dev/null; then
-  ok "lanzaboote: signed stubs present in /boot/EFI/Linux"
+  ok "lanzaboote: stubs present in /boot/EFI/Linux"
 fi
 
-# Secure Boot keys
+# Secure Boot keys (lanzaboote autoGenerateKeys + autoEnrollKeys)
 if [[ -f "$ROOT/persist/etc/secureboot/GUID" ]]; then
   ok "Secure Boot keys present in /persist/etc/secureboot/"
-  info "To enroll them in the firmware: sbctl enroll-keys --microsoft"
 else
-  info "Secure Boot keys not found in /persist/etc/secureboot/ (this can be normal)"
+  info "Secure Boot keys not found in /persist/etc/secureboot/ (normal before the first boot: lanzaboote creates them)"
+fi
+if compgen -G "$ROOT/boot/loader/keys/auto/*.auth" >/dev/null; then
+  ok "Secure Boot keys staged for systemd-boot enrollment in /boot/loader/keys/auto"
+  info "systemd-boot enrolls them on the next boot if the firmware is in Setup Mode"
 fi
 
 # ---------------------------------------------------------------------------

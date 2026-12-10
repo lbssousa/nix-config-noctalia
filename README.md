@@ -7,7 +7,8 @@ nixpkgs (sem Flatpak). Sucessor do [nix-config](https://github.com/lbssousa/nix-
 
 - Root efêmero (`/` em tmpfs) com [preservation](https://github.com/nix-community/preservation);
   btrfs sobre LVM sobre LUKS, swap com hibernação.
-- Secure Boot (systemd-boot + lanzaboote, chaves do sbctl), boot sem
+- Secure Boot (systemd-boot + lanzaboote, chaves do sbctl geradas e
+  cadastradas automaticamente), boot sem
   cintilação (sem menu, Plymouth desde o logo do firmware) e desbloqueio do
   LUKS por TPM2 nos dois hosts.
 - Segredos no repositório privado `nix-secrets` (sops-nix); chaves age no `nix-keys`.
