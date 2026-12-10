@@ -165,6 +165,16 @@
             action = lib.mkDefault "lock_and_suspend";
           };
 
+          # Contas do homed (security/homed.nix): só um segredo destranca o home
+          # (a digital não fornece um, e o pam_u2f do "noctalia-lock-u2f" só
+          # confere a chave). Sem as duas etapas, a tela vai direto ao
+          # "noctalia-lock", onde o pam_systemd_home pede a senha ou o PIN e o
+          # toque da chave cadastrada no homed.
+          lockscreen = lib.mkIf config.my.homed {
+            fingerprint = false;
+            security_key = false;
+          };
+
           # Diretórios de wallpapers (com pastas separadas para modo claro e escuro).
           wallpaper = {
             directory = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers";

@@ -10,6 +10,11 @@
 #     ativa é o próprio usuário, sem run0 (`just home switch`, alias hms).
 #     No primeiro boot (instalação nova, sem perfil do home-manager), um
 #     serviço do sistema faz a primeira ativação antes do greeter.
+# Contas do systemd-homed (my.users.<u>.homed, security/homed.nix) são sempre
+# standalone: o home só existe montado durante a sessão, e o serviço do modo
+# módulo NixOS escreveria no ponto de montagem vazio a cada switch. Pelo mesmo
+# motivo, ficam sem o serviço de primeira ativação (a receita de criação da
+# conta a faz com o home aberto).
 # my.homes reúne a configuração HM de todos, nos dois modos, para os módulos
 # NixOS que consultam opções dos usuários (ex.: o Brave, em nixos/desktop/brave.nix).
 { config, inputs, ... }:
@@ -22,10 +27,17 @@ in
     modules.homeManager.standalone =
       { lib, ... }:
       {
-        options.my.standaloneHome = lib.mkOption {
-          type = lib.types.bool;
-          default = false;
-          description = "Este perfil é ativado pelo home-manager standalone (homeConfigurations).";
+        options.my = {
+          standaloneHome = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "Este perfil é ativado pelo home-manager standalone (homeConfigurations).";
+          };
+          homed = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = "O dono deste perfil é uma conta do systemd-homed (my.users.<u>.homed).";
+          };
         };
       };
 
@@ -64,6 +76,11 @@ in
         };
 
         config = {
+          assertions = lib.mapAttrsToList (name: u: {
+            assertion = u.homed -> u.standaloneHome;
+            message = "my.users.${name}: contas do homed precisam de standaloneHome = true.";
+          }) users;
+
           home-manager = {
             useGlobalPkgs = true;
             useUserPackages = true;
@@ -85,8 +102,11 @@ in
                 u.home
                 {
                   home.username = name;
-                  home.homeDirectory = config.users.users.${name}.home;
+                  # Contas do homed não estão em users.users; o homed usa
+                  # /home/<usuário> como ponto de montagem.
+                  home.homeDirectory = if u.homed then "/home/${name}" else config.users.users.${name}.home;
                   my.standaloneHome = true;
+                  my.homed = u.homed;
                   # O comando home-manager da mesma revisão do input.
                   programs.home-manager.enable = true;
                 }
@@ -117,7 +137,7 @@ in
                 ExecStart = "${hc.activationPackage}/activate";
               };
             }
-          ) config.my.homeConfigurations;
+          ) (lib.filterAttrs (name: _: !users.${name}.homed) config.my.homeConfigurations);
         };
       };
 

@@ -60,6 +60,16 @@ in
                 módulo NixOS ativado pelo nixos-rebuild.
               '';
             };
+            homed = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Conta do systemd-homed (security/homed.nix): o home é uma
+                imagem LUKS própria, destrancada pela senha ou pela chave FIDO2
+                no login. Fica fora de users.users (o registro da conta mora no
+                próprio home) e exige standaloneHome.
+              '';
+            };
             home = mkOption {
               type = types.deferredModule;
               default = { };

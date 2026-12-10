@@ -29,6 +29,7 @@ in
       m.sshd
       m.secret-prompts
       m.first-login
+      m.homed
       # desktop
       m.session
       m.audio
