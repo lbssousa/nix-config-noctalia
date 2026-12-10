@@ -17,10 +17,11 @@
 # tentativas erradas (proteção contra dicionário).
 #
 # O SSH_AUTH_SOCK passa a ser o do ssh-tpm-agent, nos shells (sshAuthSock do
-# home-manager) e no environment.d do systemd --user, como o Bitwarden faz com
-# o dele. Por isso a opção não convive com my.bitwarden.enable: o agente só
-# repassaria ao do Bitwarden um socket aberto ao subir, e cai se o Bitwarden
-# ainda não estiver aberto (assertion abaixo).
+# home-manager) e no environment.d do systemd --user, no lugar do ssh-agent
+# (home/security/ssh.nix). O módulo do home-manager sobe o ssh-tpm-agent com
+# -A apontando para o ssh-agent: o ssh vê as chaves do TPM e, através dele, as
+# do KeePassXC. O KeePassXC continua adicionando as chaves direto no ssh-agent
+# (SSHAgent.AuthSockOverride, home/security/keepassxc.nix), não no do TPM.
 #
 # O usuário entra no grupo tss (security/tpm2.nix) para acessar /dev/tpmrm0;
 # vale a partir do login seguinte.
@@ -41,14 +42,6 @@
       config = lib.mkIf cfg.enable {
         assertions = [
           {
-            assertion = !config.my.bitwarden.enable;
-            message = ''
-              my.sshTpm.enable e my.bitwarden.enable querem o SSH_AUTH_SOCK ao mesmo
-              tempo: o agente SSH passaria a ser o do TPM e o do Bitwarden ficaria de
-              fora. Desligue um dos dois para ${config.home.username}.
-            '';
-          }
-          {
             # O home-manager só confere isto no modo módulo NixOS; aqui vale também
             # para os perfis standalone (osConfig é o host nos dois modos).
             assertion = osConfig.security.tpm2.enable or false;
@@ -67,8 +60,9 @@
         ];
 
         # Sessão gráfica e serviços do usuário (environment.d), antes de qualquer
-        # shell; os shells recebem o mesmo valor do sshAuthSock.
-        systemd.user.sessionVariables.SSH_AUTH_SOCK = "\${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock";
+        # shell; os shells recebem o mesmo valor do sshAuthSock. Por cima do
+        # ssh-agent (home/security/ssh.nix), que continua de pé atrás do -A.
+        systemd.user.sessionVariables.SSH_AUTH_SOCK = lib.mkForce "\${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock";
       };
     };
 }
