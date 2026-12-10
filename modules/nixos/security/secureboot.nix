@@ -16,7 +16,7 @@
 # O primeiro boot é confiado sem verificação (trust on first use). Em hosts já
 # cadastrados, os serviços só geram os .auth no ESP uma vez: o systemd-boot não
 # toca no firmware fora do Setup Mode. Se o firmware recusar o cadastro pelo
-# systemd-boot, `scripts/setup-secureboot.sh` continua cadastrando pelo sbctl.
+# systemd-boot, `just secureboot-enroll` cadastra pelo sbctl.
 #
 # O lanzaboote assina o stub de cada geração em /boot/EFI/Linux e o próprio
 # systemd-boot; kernel e initrd ficam em /boot/EFI/nixos sem assinatura,
@@ -51,10 +51,7 @@
         };
       };
 
+      # O sbctl acha as chaves pelo /etc/sbctl/sbctl.conf do lanzaboote.
       environment.systemPackages = [ pkgs.sbctl ];
-
-      # / é tmpfs: o sbctl procura as chaves em /var/lib/sbctl quando não há
-      # /etc/sbctl/sbctl.conf (scripts/setup-secureboot.sh conta com isso).
-      systemd.tmpfiles.rules = [ "L+ /var/lib/sbctl - - - - /persist/etc/secureboot" ];
     };
 }

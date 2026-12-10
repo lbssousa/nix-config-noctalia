@@ -284,6 +284,84 @@ validate:
   just --justfile "{{justfile_file}}" deadcode
   just --justfile "{{justfile_file}}" check --show-trace
 
+# Secure Boot (lanzaboote, modules/nixos/security/secureboot.nix). The keys
+# are normally created and enrolled on their own: the first boot creates them
+# and systemd-boot enrolls them on the next. These recipes inspect that and
+# enroll by hand when the firmware refuses systemd-boot's enrollment.
+secureboot_pki := "/persist/etc/secureboot"
+efi_global_guid := "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+# Firmware mode, keys, automatic provisioning and signatures on the ESP.
+[group("secureboot")]
+secureboot-status:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  sbctl status || true
+  echo ""
+  echo "Keys: $(ls -d "{{secureboot_pki}}/keys" 2>/dev/null || echo "none yet in {{secureboot_pki}}")"
+  echo "Staged for systemd-boot: $(ls /boot/loader/keys/auto 2>/dev/null | tr '\n' ' ' || true)"
+  echo ""
+  systemctl --no-pager --lines=0 status generate-sb-keys.service prepare-sb-auto-enroll.service || true
+  echo ""
+  "{{just_executable()}}" --justfile "{{justfile_file}}" _secureboot-verify
+
+# Fails when a boot file the firmware loads is unsigned. Kernels and initrds
+# in /boot/EFI/nixos are expected to be unsigned: the signed lanzaboote stub
+# checks them by the hash it carries.
+[private]
+_secureboot-verify:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  out="$(sbctl verify 2>&1 || true)"
+  echo "$out"
+  unsigned="$(grep -i 'not signed' <<< "$out" | grep -Eo '/[^[:space:]]+\.efi' | grep -v '^/boot/EFI/nixos/' | sort -u || true)"
+  if [[ -n "$unsigned" ]]; then
+    echo "" >&2
+    echo "error: unsigned boot files (Secure Boot would refuse them):" >&2
+    sed 's/^/  /' <<< "$unsigned" >&2
+    exit 1
+  fi
+  echo ""
+  echo "OK  systemd-boot and the stubs are signed."
+
+# Needs the firmware in Setup Mode; re-signs the ESP first and stops before
+# touching the firmware if anything stays unsigned. Microsoft's keys are
+# included (GPU option ROMs need them).
+# Enrolls the keys by hand (sbctl), when systemd-boot's enrollment fails.
+[group("secureboot")]
+secureboot-enroll:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  pki="{{secureboot_pki}}"
+  if [[ ! -f "$pki/GUID" || ! -d "$pki/keys" ]]; then
+    echo "error: no keys in $pki. They are created on boot; to create them now:" >&2
+    echo "  run0 systemctl start generate-sb-keys.service" >&2
+    exit 1
+  fi
+  setup_mode="$(od -An -tx1 -j4 -N1 "/sys/firmware/efi/efivars/SetupMode-{{efi_global_guid}}" 2>/dev/null | tr -d ' \n' || true)"
+  if [[ "$setup_mode" != 01 ]]; then
+    echo "error: the firmware is not in Setup Mode. In its Secure Boot settings, clear" >&2
+    echo "the keys (\"Delete all Secure Boot keys\" or similar) and turn off restoring the" >&2
+    echo "factory keys, then boot back here and run this again." >&2
+    exit 1
+  fi
+  echo "Re-signing systemd-boot and the stubs (lanzaboote)..."
+  /run/current-system/bin/switch-to-configuration boot
+  echo ""
+  "{{just_executable()}}" --justfile "{{justfile_file}}" _secureboot-verify
+  echo ""
+  # Some firmwares leave the key variables immutable even in Setup Mode.
+  for var in /sys/firmware/efi/efivars/{PK,KEK,db,dbx}-*; do
+    [[ -e "$var" ]] && chattr -i "$var" 2>/dev/null || true
+  done
+  sbctl enroll-keys --microsoft
+  echo ""
+  echo "Keys enrolled. Reboot, turn Secure Boot on in the firmware if it is still"
+  echo "off, and check with: just secureboot-status"
+
 # Run inside `nix develop`.
 # Copies the age keys from an unlocked nix-keys clone to the installation vault
 # (secretspec "install"): the KeePassXC database.

@@ -158,18 +158,18 @@ lanzaboote, em `modules/nixos/security/secureboot.nix`):
 2. Primeiro boot (sem assinatura): os serviços `generate-sb-keys` e
    `prepare-sb-auto-enroll` criam as chaves em `/persist/etc/secureboot`,
    copiam PK/KEK/db para `/boot/loader/keys/auto` e assinam o systemd-boot e
-   os stubs. Confira com `systemctl status generate-sb-keys prepare-sb-auto-enroll`.
+   os stubs. Confira com `just secureboot-status`.
 3. Reinicie: o systemd-boot cadastra as chaves (com as da Microsoft) antes de
    iniciar o sistema. Se o firmware não ligar o Secure Boot sozinho, ligue-o e
-   reinicie; confira com `sudo sbctl status`.
+   reinicie; confira com `just secureboot-status`.
 
 O primeiro boot é confiado sem verificação (*trust on first use*). Se o
 firmware recusar o cadastro feito pelo systemd-boot (alguns travam as
 variáveis EFI), cadastre pelo sbctl, ainda em Setup Mode:
 
 ```bash
-sudo bash /etc/nixos/scripts/setup-secureboot.sh   # verifica, assina e cadastra as chaves
-just boot                                           # regrava os binários assinados
+just secureboot-enroll   # assina de novo o ESP, confere e cadastra as chaves
+just secureboot-status   # modo do firmware, chaves, provisionamento e assinaturas
 ```
 
 Nos hosts instalados antes do provisionamento automático, as chaves já
