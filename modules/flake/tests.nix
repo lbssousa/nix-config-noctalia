@@ -4,8 +4,8 @@
 #
 # homed-password: security/homed.nix com as pilhas PAM do sistema
 # (pam-policy.nix, first-login.nix). Cria a conta homed "alice" pelo
-# homed-create, com os dados de /etc/homed-users.json (UID 1000 como o
-# abutre, home LUKS com btrfs), e
+# homed-firstboot no tty1, com os dados de /etc/homed-users.json (UID 1000
+# como o abutre, home LUKS com btrfs) e a área de espera do instalador, e
 # confere: o login no TTY destranca e monta o home, a senha errada não entra,
 # o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
 # pam_systemd_home, o "noctalia-lock-u2f" não pede senha, o run0 e o sudo
@@ -156,6 +156,10 @@
                 "wheel"
               ];
               realName = "Alice Homed";
+              createArgs = [
+                "--disk-size=1G"
+                "--enforce-password-policy=no"
+              ];
               # Faz as vezes do activationPackage do home-manager: registra
               # quem rodou, onde e o que estava montado no home.
               homeManager = pkgs.writeTextFile {
@@ -170,6 +174,14 @@
               };
             };
 
+            # Área de espera fora do /persist (a VM não tem) com o que o
+            # instalador deixaria para a alice.
+            my.homedSeedDir = "/var/lib/homed-seed";
+            systemd.tmpfiles.rules = [
+              "d /var/lib/homed-seed/alice/Projetos 0700 root root - -"
+              "f+ /var/lib/homed-seed/alice/Projetos/semente 0644 root root - semente"
+            ];
+
             users.users.bob = {
               isNormalUser = true;
               uid = 1001;
@@ -182,11 +194,13 @@
 
           machine.wait_for_unit("systemd-homed.service")
 
-          with subtest("criar a conta homed a partir de /etc/homed-users.json"):
-              machine.succeed(
-                  "NEWPASSWORD=${homedPassword} PASSWORD=${homedPassword} "
-                  "homed-create alice --disk-size=1G --enforce-password-policy=no"
-              )
+          with subtest("primeiro boot cria a conta homed a partir de /etc/homed-users.json"):
+              # O homed-firstboot pede a senha no tty1, antes do getty.
+              machine.wait_until_tty_matches("1", "Senha nova de alice")
+              machine.send_chars("${homedPassword}\n")
+              machine.wait_until_tty_matches("1", "Repita a senha")
+              machine.send_chars("${homedPassword}\n")
+              machine.wait_for_unit("homed-firstboot.service")
               # Rodar de novo numa conta que existe só refaz a ativação.
               out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
               assert "já existe" in out, out
@@ -205,6 +219,16 @@
               # A ativação rodou como alice, com o home LUKS montado.
               hm = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- cat /home/alice/.hm-activated")
               assert hm.split() == ["btrfs", "alice", "/home/alice"], hm
+              # A área de espera foi movida para o home, com o dono certo.
+              seed = machine.succeed(
+                  "PASSWORD=${homedPassword} homectl with alice -- "
+                  "stat -c '%U %a' /home/alice/Projetos /home/alice/Projetos/semente"
+              )
+              assert seed.split() == ["alice", "700", "alice", "644"], seed
+              # A raiz do home continua da alice.
+              root = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- stat -c '%U' /home/alice")
+              assert root.strip() == "alice", root
+              machine.fail("test -e /var/lib/homed-seed/alice")
 
           with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
               machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")

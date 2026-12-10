@@ -1055,12 +1055,34 @@ else
 fi
 [[ -n "$FLAKE_OWNER" ]] || die "No administrator to own $FLAKE_DIR (no user with sudo = true)."
 
-rm -rf "/mnt$FLAKE_DIR"
-mkdir -p "$(dirname "/mnt$FLAKE_DIR")"
-git clone --quiet --no-hardlinks "$CONFIG_DIR" "/mnt$FLAKE_DIR"
+# systemd-homed accounts (my.users.<user>.homed) only exist after the first
+# boot, when homed-firstboot creates them: until then there is no home to
+# write to. What would go into their homes (the clone, the personal age key)
+# goes to the root-only staging area my.homedSeedDir/<user>/<path in the
+# home>, which homed-create moves into the new home.
+_cfg="$CONFIG_DIR#nixosConfigurations.$FLAKE_SYSTEM_ATTR.config"
+mapfile -t HOMED_USERS < <(nix eval --raw "$_cfg" \
+  --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames (c.my.homedUsers or { }))')
+HOMED_SEED="$(nix eval --raw "$_cfg" --apply 'c: c.my.homedSeedDir or ""')"
+# Homed accounts in wheel: not in /etc/group either (step 8b).
+mapfile -t HOMED_WHEEL < <(nix eval --raw "$_cfg" --apply 'c: builtins.concatStringsSep "\n"
+  (let h = c.my.homedUsers or { }; in builtins.filter (u: builtins.elem "wheel" h.${u}.groups) (builtins.attrNames h))')
+_is_homed() { local u; for u in "${HOMED_USERS[@]}"; do [[ "$u" == "$1" ]] && return 0; done; return 1; }
+
+# Where the clone is written: the staging area if the owner is a homed
+# account and the clone lives in their home.
+FLAKE_CLONE="/mnt$FLAKE_DIR"
+if _is_homed "$FLAKE_OWNER" && [[ "$FLAKE_DIR" == "/home/$FLAKE_OWNER/"* ]]; then
+  FLAKE_CLONE="/mnt$HOMED_SEED/$FLAKE_OWNER/${FLAKE_DIR#"/home/$FLAKE_OWNER/"}"
+  install -d -m 700 "/mnt$HOMED_SEED"
+fi
+
+rm -rf "$FLAKE_CLONE"
+mkdir -p "$(dirname "$FLAKE_CLONE")"
+git clone --quiet --no-hardlinks "$CONFIG_DIR" "$FLAKE_CLONE"
 _origin_url="$(git -C "$CONFIG_DIR" remote get-url origin 2>/dev/null || true)"
 if [[ -n "$_origin_url" ]]; then
-  git -C "/mnt$FLAKE_DIR" remote set-url origin "$_origin_url"
+  git -C "$FLAKE_CLONE" remote set-url origin "$_origin_url"
 else
   warn "$CONFIG_DIR has no origin remote; set one in $FLAKE_DIR to push from it."
 fi
@@ -1069,7 +1091,7 @@ fi
 mkdir -p /mnt/etc
 [[ -L /mnt/etc/nixos ]] && rm -f /mnt/etc/nixos
 [[ -e /mnt/etc/nixos ]] || ln -s "..${FLAKE_DIR}" /mnt/etc/nixos
-success "Configuration cloned to /mnt$FLAKE_DIR (origin: ${_origin_url:-none}); owner set after nixos-install: $FLAKE_OWNER."
+success "Configuration cloned to $FLAKE_CLONE (origin: ${_origin_url:-none}); owner set after nixos-install: $FLAKE_OWNER."
 
 info "Running nixos-install..."
 # Passes the binary caches explicitly so nixos-install uses them even if
@@ -1081,7 +1103,7 @@ info "Running nixos-install..."
 # would never reach /persist/etc/shadow (the copy happens in step 8,
 # after nixos-install).
 nixos-install \
-  --flake "/mnt$FLAKE_DIR#$FLAKE_SYSTEM_ATTR" \
+  --flake "$FLAKE_CLONE#$FLAKE_SYSTEM_ATTR" \
   --no-root-password \
   --option accept-flake-config true \
   --option extra-substituters "$NIX_COMMUNITY_SUBSTITUTER" \
@@ -1090,7 +1112,9 @@ success "NixOS installed successfully!"
 
 # The owner's uid/gid only exist now, in the passwd written by nixos-install.
 _pw="$(grep "^${FLAKE_OWNER}:" /mnt/etc/passwd 2>/dev/null || true)"
-if [[ -z "$_pw" ]]; then
+if [[ "$FLAKE_CLONE" != "/mnt$FLAKE_DIR" ]]; then
+  success "$FLAKE_DIR is staged for $FLAKE_OWNER (systemd-homed); homed-firstboot moves it into the home on the first boot."
+elif [[ -z "$_pw" ]]; then
   warn "'$FLAKE_OWNER' isn't in /mnt/etc/passwd; $FLAKE_DIR stays owned by root."
 else
   IFS=: read -r _ _ _uid _gid _ _home _ <<<"$_pw"
@@ -1149,6 +1173,12 @@ if [[ "$OPT_AGE_KEYS_FROM_VAULT" == "true" ]]; then
   for _key in "$INSTALL_VAULT_KEYS_DIR"/user-*.txt; do
     _login="$(basename "$_key" .txt)"
     _login="${_login#user-}"
+    if _is_homed "$_login"; then
+      # Staged; homed-create moves it into the home with the right owner.
+      install -D -m 600 "$_key" "/mnt$HOMED_SEED/$_login/.config/sops/age/keys.txt"
+      success "Personal age key staged for '$_login' (systemd-homed)."
+      continue
+    fi
     _pw="$(grep "^${_login}:" /mnt/etc/passwd 2>/dev/null || true)"
     if [[ -z "$_pw" ]]; then
       info "'$_login' isn't a user of this installation. Skipping its key."
@@ -1254,6 +1284,13 @@ info "==> Step 8b: Register the YubiKey for U2F authentication (pamu2fcfg)"
 # Prints the file path; returns non-zero when the user or home is unknown.
 _u2f_prepare_authfile() {
   local user="$1" entry uid gid home dir
+  if _is_homed "$user"; then
+    # Staged, owned by root; homed-create moves it into the home.
+    dir="/mnt$HOMED_SEED/$user/.config/Yubico"
+    install -d -m 700 "/mnt$HOMED_SEED" "/mnt$HOMED_SEED/$user" "$(dirname "$dir")" "$dir"
+    echo "$dir/u2f_keys"
+    return 0
+  fi
   entry="$(grep "^${user}:" /mnt/etc/passwd 2>/dev/null)" || return 1
   uid="$(cut -d: -f3 <<< "$entry")"
   gid="$(cut -d: -f4 <<< "$entry")"
@@ -1282,6 +1319,7 @@ else
       IFS=',' read -ra _WHEEL_USERS_U2F <<< "$_wheel_members"
     fi
   fi
+  _WHEEL_USERS_U2F+=("${HOMED_WHEEL[@]}")
 
   if [[ ${#_WHEEL_USERS_U2F[@]} -eq 0 ]]; then
     warn "No user found in the wheel group on the installed system. Skipping."
