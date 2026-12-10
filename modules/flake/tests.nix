@@ -199,18 +199,20 @@
           with subtest("noctalia-lock-u2f não cai na senha"):
               machine.fail("echo ${homedPassword} | pamtester noctalia-lock-u2f alice authenticate")
 
-          with subtest("senha errada no TTY não entra"):
+          with subtest("login no TTY: a senha errada não destranca, a certa monta o home"):
+              # Mensagens do kernel cobrem o prompt do getty; o Enter o redesenha.
+              machine.wait_for_unit("getty@tty1.service")
+              machine.send_key("ret")
               machine.wait_until_tty_matches("1", "login: ")
               machine.send_chars("alice\n")
               machine.wait_until_tty_matches("1", "Password: ")
+              refused = "journalctl -u systemd-homed -g 'Password for home alice is incorrect' -q --no-pager | wc -l"
+              before = int(machine.succeed(refused))
               machine.send_chars("errada\n")
-              machine.wait_until_tty_matches("1", "Login incorrect")
-              machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
-
-          with subtest("login no TTY destranca e monta o home"):
-              machine.wait_until_tty_matches("1", "login: ")
-              machine.send_chars("alice\n")
-              machine.wait_until_tty_matches("1", "Password: ")
+              # O pam_systemd_home recusa e pede a senha de novo, na mesma conversa.
+              machine.wait_until_succeeds(f"test $({refused}) -gt {before}")
+              machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'")
+              machine.sleep(2)
               machine.send_chars("${homedPassword}\n")
               machine.wait_until_succeeds("pgrep -u alice fish")
               machine.succeed("homectl inspect alice | grep -q 'State: active'")
@@ -220,7 +222,12 @@
               assert machine.succeed("cat /tmp/alice-home").strip() == "/home/alice"
 
           with subtest("run0 aceita a senha do homed"):
-              machine.send_chars("run0 id -u > /tmp/alice-run0 2>&1\n")
+              # Sem o "Password:" do login na tela, o prompt esperado é o do run0.
+              machine.send_chars("clear\n")
+              machine.wait_until_succeeds("! fold -w 80 /dev/vcs1 | grep -q assword")
+              # O redirecionamento fica dentro do run0: o pedido de senha vai
+              # para o terminal.
+              machine.send_chars("run0 sh -c 'id -u > /tmp/alice-run0'\n")
               machine.wait_until_tty_matches("1", "assword")
               machine.send_chars("${homedPassword}\n")
               machine.wait_until_succeeds("grep -qx 0 /tmp/alice-run0")
