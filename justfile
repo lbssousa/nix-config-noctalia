@@ -687,3 +687,11 @@ vm host='bigodon' dir='/tmp/nix-config-noctalia-vm':
   mkdir -p "{{dir}}"
   cd "{{dir}}"
   exec "$out/bin/run-{{host}}-vm"
+
+# Create a systemd-homed account declared with my.users.<user>.homed (from
+# /etc/homed-users.json) and run its first home-manager activation with the
+# home unlocked. Extra args go to `homectl create`, e.g. --fido2-device=auto
+# --recovery-key=yes. Re-running on an existing account only re-activates.
+[group("home")]
+homed-create user *args:
+  run0 homed-create {{ user }} {{ args }}

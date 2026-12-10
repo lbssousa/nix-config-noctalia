@@ -3,8 +3,9 @@
 # (precisam de KVM).
 #
 # homed-password: security/homed.nix com as pilhas PAM do sistema
-# (pam-policy.nix, first-login.nix). Cria a conta homed "alice" com os dados
-# de /etc/homed-users.json (UID 1000 como o abutre, home LUKS com btrfs) e
+# (pam-policy.nix, first-login.nix). Cria a conta homed "alice" pelo
+# homed-create, com os dados de /etc/homed-users.json (UID 1000 como o
+# abutre, home LUKS com btrfs), e
 # confere: o login no TTY destranca e monta o home, a senha errada não entra,
 # o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
 # pam_systemd_home, o "noctalia-lock-u2f" não pede senha, o run0 e o sudo
@@ -155,6 +156,18 @@
                 "wheel"
               ];
               realName = "Alice Homed";
+              # Faz as vezes do activationPackage do home-manager: registra
+              # quem rodou, onde e o que estava montado no home.
+              homeManager = pkgs.writeTextFile {
+                name = "fake-home-manager";
+                destination = "/activate";
+                executable = true;
+                text = ''
+                  #!/bin/sh
+                  findmnt -n -o FSTYPE "$HOME" > "$HOME/.hm-activated"
+                  echo "$(id -un) $HOME" >> "$HOME/.hm-activated"
+                '';
+              };
             };
 
             users.users.bob = {
@@ -166,22 +179,18 @@
 
         testScript = ''
           import json
-          import shlex
 
           machine.wait_for_unit("systemd-homed.service")
 
           with subtest("criar a conta homed a partir de /etc/homed-users.json"):
-              u = json.loads(machine.succeed("cat /etc/homed-users.json"))["alice"]
-              cmd = [
-                  "homectl", "create", "alice",
-                  f"--uid={u['uid']}",
-                  f"--real-name={u['realName']}",
-                  f"--member-of={','.join(u['groups'])}",
-                  f"--shell={u['shell']}",
-                  "--disk-size=1G",
-                  "--enforce-password-policy=no",
-              ]
-              machine.succeed("NEWPASSWORD=${homedPassword} " + shlex.join(cmd))
+              machine.succeed(
+                  "NEWPASSWORD=${homedPassword} PASSWORD=${homedPassword} "
+                  "homed-create alice --disk-size=1G --enforce-password-policy=no"
+              )
+              # Rodar de novo numa conta que existe só refaz a ativação.
+              out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
+              assert "já existe" in out, out
+              machine.fail("homed-create ninguem")
               record = json.loads(machine.succeed("homectl inspect --json=short alice"))
               assert record["uid"] == 1000, record["uid"]
               (binding,) = record["binding"].values()
@@ -193,6 +202,9 @@
               machine.succeed("getent passwd alice | grep -q '^alice:x:1000:1000:Alice Homed:'")
               machine.succeed("id -nG alice | grep -qw wheel")
               machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
+              # A ativação rodou como alice, com o home LUKS montado.
+              hm = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- cat /home/alice/.hm-activated")
+              assert hm.split() == ["btrfs", "alice", "/home/alice"], hm
 
           with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
               machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
