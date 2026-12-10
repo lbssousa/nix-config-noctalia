@@ -3,6 +3,10 @@
 # travado (integração SSHAgent, home/security/keepassxc.nix). O ssh não
 # adiciona chaves ao agente por conta própria.
 #
+# Com my.sshTpm.enable (home/security/ssh-tpm.nix), o SSH_AUTH_SOCK passa a
+# ser o do ssh-tpm-agent, que oferece as chaves do TPM e repassa a este
+# ssh-agent a busca das demais (as do KeePassXC).
+#
 # SSH_AUTH_SOCK nos shells (pelo módulo do agente) e no environment.d do
 # systemd --user: o Umbriel, a Noctalia, o KeePassXC e tudo o que eles abrem o
 # herdam.
