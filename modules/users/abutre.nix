@@ -28,12 +28,8 @@
           # Containers e Traffic Control do Brave só neste perfil (a lista de
           # domínios é global, em my.brave.containers).
           braveContainers.enable = true;
-          # Leva para o Firefox em Flatpak o perfil do Firefox nativo, com as
-          # extensões que ele tinha (as da conta Mozilla inclusive).
-          firefox.migrateNativeProfile = true;
-          # Bitwarden: agente SSH, autostart na bandeja e preferências do app
-          # (desligado para os demais usuários, por ora).
-          bitwarden.enable = true;
+          # Dropbox na bandeja: sincroniza o cofre do KeePassXC.
+          dropbox.enable = true;
         };
 
         programs = {
@@ -67,7 +63,7 @@
           };
         };
 
-        # Chave age pessoal (sops-nix do HM). Na instalação pelo Bitwarden, o
+        # Chave age pessoal (sops-nix do HM). Na instalação pelo cofre, o
         # install.sh já a grava; com o nix-keys (git-crypt, desbloqueado com a
         # chave GPG da YubiKey), esta ativação a copia de lá. Sem ela, os
         # segredos do HM simplesmente não são instalados até o próximo switch.
@@ -89,7 +85,7 @@
             if [ -f "$src" ] && ${pkgs.gnugrep}/bin/grep -q '^AGE-SECRET-KEY-' "$src"; then
               run ${pkgs.coreutils}/bin/install -Dm600 "$src" ${lib.escapeShellArg personalAgeKey}
             elif [ ! -f ${lib.escapeShellArg personalAgeKey} ]; then
-              warnEcho "Chave age pessoal ausente: copie AGE_KEY_ABUTRE do Bitwarden (secretspec get AGE_KEY_ABUTRE -P install) ou clone e desbloqueie o nix-keys, e rode o switch de novo."
+              warnEcho "Chave age pessoal ausente: copie a nota de secretspec/lbssousa-nixos/install/AGE_KEY_ABUTRE do cofre do KeePassXC ou clone e desbloqueie o nix-keys, e rode o switch de novo."
             fi
           '';
         };

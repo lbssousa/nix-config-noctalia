@@ -327,7 +327,7 @@
               config.my.browserApp.appId
               "com.mitchellh.ghostty"
               config.my.fileManagerApp.appId
-              "org.onlyoffice.desktopeditors"
+              "onlyoffice-desktopeditors"
             ];
           };
 

@@ -1,14 +1,11 @@
-# Brave (Flatpak com.brave.Browser), segundo navegador do sistema; o padrão é o
-# Firefox, salvo my.browser de cada usuário (home/base/xdg.nix).
+# Brave (nixpkgs), segundo navegador do sistema; o padrão é o Firefox, salvo
+# my.browser de cada usuário (home/base/xdg.nix).
 #
-# Políticas em /etc/brave/policies/managed: o brave.sh do Flatpak liga os
-# .json de /run/host/etc/brave/policies (permissão host-etc) no /etc do
-# sandbox. Por isso são cópias (mode), e não symlinks para o /nix/store, que o
-# sandbox não enxerga:
-#  - extensão do Bitwarden instalada por padrão (o usuário pode desativá-la,
-#    não removê-la); o native messaging com o app vem de
-#    home/desktop/brave.nix. As demais extensões vêm da sincronização de
-#    cada usuário;
+# Políticas em /etc/brave/policies/managed:
+#  - extensão do KeePassXC-Browser instalada por padrão (o usuário pode
+#    desativá-la, não removê-la); o native messaging com o app vem de
+#    home/security/keepassxc.nix. As demais extensões vêm da sincronização
+#    de cada usuário;
 #  - sem o resolvedor DNS próprio (fica o systemd-resolved) e sem o aviso de
 #    navegador padrão;
 #  - "Brave Origin" (my.brave.origin, ligado por padrão), em origin.json: os
@@ -27,12 +24,6 @@
 # um só usuário (my.brave.themeOwner) é o dono do arquivo e a cor é a da
 # paleta dele (home/desktop/brave.nix).
 #
-# PWAs manuais: o override `~/.local/share/icons:create` restaura a permissão
-# de escrita do manifesto do Brave (rebaixada para `:ro` pelo override global
-# em flatpak.nix) para o flextop instalar ícones e lançadores de eventuais PWAs
-# criadas pelo usuário, e home/desktop/brave-pwa-fix.nix corrige StartupWMClass
-# e o ícone no Wayland.
-#
 # Containers (my.brave.containers): o equivalente às extensões "<empresa>
 # Container" do Firefox. O Brave tem Containers e Traffic Control nativos, mas
 # só pela interface; home/desktop/brave-containers.nix grava as preferências e
@@ -44,10 +35,15 @@ let
 in
 {
   flake.modules.nixos.brave =
-    { config, lib, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       cfg = config.my.brave;
-      bitwarden = "nngceckbapebfimnlniiiahkandclblb";
+      keepassxcBrowser = "oboonakemofpalcgghocfoadofidjkkk";
       # O primeiro administrador por uid.
       firstAdmin =
         let
@@ -256,54 +252,43 @@ in
       };
 
       config = {
-        services.flatpak.packages = [ "com.brave.Browser" ];
-        # - Socket IPC e desktop_proxy do Bitwarden em Flatpak, abertos no
-        #   diretório do Chrome em Flatpak (home/desktop/brave.nix).
-        # - ~/.local/share/icons:create restaura a permissão de escrita do
-        #   manifesto do Brave que o override global (`~/.local/share/icons:ro`
-        #   em flatpak.nix) rebaixava para somente leitura, impedindo o flextop
-        #   (xdg-desktop-menu / xdg-icon-resource) de instalar ícones e
-        #   lançadores das PWAs.
-        services.flatpak.overrides.settings."com.brave.Browser".Context.filesystems = [
-          "~/.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts"
-          "~/.local/share/icons:create"
-        ];
+        environment.systemPackages = [ pkgs.brave ];
 
-        environment.etc."${policyDir}/nix.json" = {
-          mode = "0644";
-          text = builtins.toJSON {
-            BuiltInDnsClientEnabled = false;
-            DefaultBrowserSettingEnabled = false;
-            ExtensionSettings.${bitwarden} = {
-              installation_mode = "normal_installed";
-              update_url = "https://clients2.google.com/service/update2/crx";
+        environment.etc = {
+          "${policyDir}/nix.json" = {
+            text = builtins.toJSON {
+              BuiltInDnsClientEnabled = false;
+              DefaultBrowserSettingEnabled = false;
+              ExtensionSettings.${keepassxcBrowser} = {
+                installation_mode = "normal_installed";
+                update_url = "https://clients2.google.com/service/update2/crx";
+              };
             };
           };
-        };
 
-        # Os 16 recursos da página Brave Origin, com os valores que ela aplica.
-        environment.etc."${policyDir}/origin.json" = lib.mkIf cfg.origin {
-          mode = "0644";
-          text = builtins.toJSON {
-            # Travados também no Origin.
-            TorDisabled = true;
-            BraveRewardsDisabled = true;
-            BraveWalletDisabled = true;
-            BraveAIChatEnabled = false;
-            BraveNewsDisabled = true;
-            BraveVPNDisabled = true;
-            BraveTalkDisabled = true;
-            EmailAliasesEnabled = false;
-            PsstEnabled = false;
-            # Só desligados por padrão no Origin; aqui travados (não aceitam
-            # o nível recommended).
-            BraveStatsPingEnabled = false;
-            BraveP3AEnabled = false;
-            BraveLocalAIEnabled = false;
-            BraveWaybackMachineEnabled = false;
-            BraveSpeedreaderEnabled = false;
-            BravePlaylistEnabled = false;
-            BraveWebDiscoveryEnabled = false;
+          # Os 16 recursos da página Brave Origin, com os valores que ela aplica.
+          "${policyDir}/origin.json" = lib.mkIf cfg.origin {
+            text = builtins.toJSON {
+              # Travados também no Origin.
+              TorDisabled = true;
+              BraveRewardsDisabled = true;
+              BraveWalletDisabled = true;
+              BraveAIChatEnabled = false;
+              BraveNewsDisabled = true;
+              BraveVPNDisabled = true;
+              BraveTalkDisabled = true;
+              EmailAliasesEnabled = false;
+              PsstEnabled = false;
+              # Só desligados por padrão no Origin; aqui travados (não aceitam
+              # o nível recommended).
+              BraveStatsPingEnabled = false;
+              BraveP3AEnabled = false;
+              BraveLocalAIEnabled = false;
+              BraveWaybackMachineEnabled = false;
+              BraveSpeedreaderEnabled = false;
+              BravePlaylistEnabled = false;
+              BraveWebDiscoveryEnabled = false;
+            };
           };
         };
 

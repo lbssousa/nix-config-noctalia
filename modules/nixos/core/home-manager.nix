@@ -11,7 +11,7 @@
 #     No primeiro boot (instalação nova, sem perfil do home-manager), um
 #     serviço do sistema faz a primeira ativação antes do greeter.
 # my.homes reúne a configuração HM de todos, nos dois modos, para os módulos
-# NixOS que consultam opções dos usuários (ex.: my.dropbox.enable).
+# NixOS que consultam opções dos usuários (ex.: o Brave, em nixos/desktop/brave.nix).
 { config, inputs, ... }:
 let
   inherit (config.my) users;

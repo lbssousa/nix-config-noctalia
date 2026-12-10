@@ -25,7 +25,6 @@ in
       m.yubikey
       m.yubikey-notify
       m.pam-policy
-      m.bitwarden
       m.selinux
       m.sshd
       m.secret-prompts
@@ -36,8 +35,6 @@ in
       m.fonts
       m.cursor
       m.secret-service
-      m.flatpak
-      m.artcraft
       m.firefox
       m.brave
       m.apps

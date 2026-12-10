@@ -206,7 +206,7 @@ fi
 # Secure Boot change) and the passphrase is lost.
 if ! cryptsetup luksDump "$DEVICE" 2>/dev/null | grep -q 'systemd-recovery'; then
   warn "No recovery key enrolled on $DEVICE. Consider creating one (and storing it"
-  warn "in Bitwarden): run0 systemd-cryptenroll --recovery-key $DEVICE"
+  warn "in KeePassXC): run0 systemd-cryptenroll --recovery-key $DEVICE"
   echo
 fi
 
