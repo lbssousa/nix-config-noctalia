@@ -15,11 +15,13 @@
 # `just tpm2-enroll`; o crypttab não repete a lista de PCRs.
 #
 # Chaves SSH no TPM (my.sshTpm.enable, home/security/ssh-tpm.nix): quem liga a
-# opção entra no grupo tss, dono do /dev/tpmrm0.
+# opção entra no grupo tss, dono do /dev/tpmrm0. Pelo my.accountGroups
+# (core/users.nix), que vale para as contas locais e para as do homed.
 { config, ... }:
 let
-  # Os nomes vêm de my.users (flake), não de my.homes: as chaves de users.users
-  # não podem depender da avaliação do home-manager, que lê users.users.
+  # Os nomes vêm de my.users (flake), não de my.homes: as chaves de
+  # my.accountGroups (e de users.users, que sai dele) não podem depender da
+  # avaliação do home-manager, que lê users.users.
   userNames = builtins.attrNames config.my.users;
 in
 {
@@ -31,10 +33,9 @@ in
       ...
     }:
     {
-      users.users = lib.genAttrs userNames (name: {
-        extraGroups = lib.optional (config.my.homes.${name}.my.sshTpm.enable or false
-        ) config.security.tpm2.tssGroup;
-      });
+      my.accountGroups = lib.genAttrs userNames (
+        name: lib.optional (config.my.homes.${name}.my.sshTpm.enable or false) config.security.tpm2.tssGroup
+      );
 
       security.tpm2 = {
         enable = true;

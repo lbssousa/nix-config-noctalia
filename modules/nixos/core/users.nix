@@ -22,9 +22,11 @@ in
     {
       options.my.accountGroups = lib.mkOption {
         type = lib.types.attrsOf (lib.types.listOf lib.types.str);
-        readOnly = true;
         internal = true;
-        description = "Grupos suplementares de cada usuário de my.users (locais e do homed).";
+        description = ''
+          Grupos suplementares de cada usuário de my.users (locais e do homed);
+          outros módulos acrescentam os seus (ex.: tss, em security/tpm2.nix).
+        '';
       };
 
       config = {
