@@ -11,18 +11,26 @@
 #
 # As contas não são declaradas aqui: o NixOS não sabe criar contas do homed,
 # e elas ficam fora de users.users (core/users.nix). O que o Nix sabe delas
-# (UID de my.users, grupos de my.accountGroups, nome do nix-secrets, shell e
-# a ativação do home-manager standalone) vai para /etc/homed-users.json, lido
-# pelo `homed-create <usuário>` (`just homed-create`), que:
-#   1. cria a conta com o homectl, com esses dados; o homectl pede a senha
-#      (ou a lê de NEWPASSWORD) e aceita as opções extras, como
-#      --fido2-device=auto, --recovery-key=yes ou --disk-size=;
-#   2. faz a primeira ativação do home-manager como o usuário, com o home
-#      aberto por `homectl with` (que pede a senha de novo, ou a lê de
-#      PASSWORD): o home só existe montado, e a sessão gráfica depende dos
-#      arquivos do HM. Depois, quem ativa é o próprio usuário (`just home
-#      switch`), como nas demais contas standalone.
-# Rodar de novo numa conta que já existe só refaz a ativação.
+# (UID de my.users, grupos de my.accountGroups, nome do nix-secrets, shell,
+# opções do homectl e a ativação do home-manager standalone) vai para
+# /etc/homed-users.json, lido pelo `homed-create <usuário>`, que:
+#   1. pede a senha nova uma vez (ou a lê de NEWPASSWORD) e cria a conta com
+#      o homectl, com esses dados e as opções extras da linha de comando
+#      (--fido2-device=auto, --recovery-key=yes, --disk-size=...);
+#   2. abre o home (`homectl activate`, com a mesma senha) e, dentro dele, move
+#      para o home o que o instalador deixou na área de espera
+#      (my.homedSeedDir/<usuário>: o clone do flake, a chave age pessoal),
+#      já que antes da conta não há home onde gravar;
+#   3. faz a primeira ativação do home-manager como o usuário: a sessão
+#      gráfica depende dos arquivos do HM. Depois, quem ativa é o próprio
+#      usuário (`just home switch`), como nas demais contas standalone.
+# Numa conta que já existe, pede a senha atual (ou PASSWORD) e só refaz os
+# passos 2 e 3.
+#
+# Numa instalação nova, ninguém consegue entrar para rodar o comando (o root
+# vem trancado): o serviço homed-firstboot roda, antes do greeter, o
+# homed-create de cada conta que ainda não existe, no tty1. Para cadastrar a
+# YubiKey depois: `homectl update <usuário> --fido2-device=auto`.
 #
 # A digital não destranca o home (o leitor só confirma, não fornece segredo):
 # para estas contas, a tela de bloqueio da Noctalia pula a digital e a etapa
@@ -49,14 +57,52 @@ in
     }:
     let
       cfg = config.my.homedUsers;
+      seedDir = config.my.homedSeedDir;
+
+      # Roda como root, com o home aberto pelo homed-create.
+      homedPopulate = pkgs.writeShellApplication {
+        name = "homed-populate";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.util-linux
+        ];
+        text = ''
+          user=$1 uid=$2 gid=$3 activation=$4
+          home=/home/$user
+          seed=${seedDir}/$user
+
+          if [[ -d $seed ]]; then
+            echo "Movendo para $home o que o instalador deixou em $seed..."
+            # Item por item: copiar "$seed/." levaria o dono e o modo da área de
+            # espera (root, 0700) para a raiz do home.
+            find "$seed" -mindepth 1 -maxdepth 1 -printf '%P\0' |
+              while IFS= read -r -d "" item; do
+                cp -a --reflink=auto "$seed/$item" "$home/"
+                chown -R "$uid:$gid" "$home/$item"
+              done
+            rm -rf "$seed"
+          fi
+
+          if [[ -n $activation ]]; then
+            echo "Primeira ativação do home-manager de $user..."
+            # setpriv, não runuser: sem sessão PAM. Ao fim de uma sessão, o
+            # logind avisa o homed, que tranca o home no meio da preparação.
+            setpriv --reuid="$uid" --regid="$gid" --init-groups -- env -i \
+              HOME="$home" USER="$user" LOGNAME="$user" \
+              PATH=/run/current-system/sw/bin \
+              HOME_MANAGER_BACKUP_EXT=bkp \
+              "$activation/activate"
+          fi
+        '';
+      };
 
       homedCreate = pkgs.writeShellApplication {
         name = "homed-create";
         runtimeInputs = [
           config.systemd.package
           pkgs.jq
-          pkgs.util-linux
           pkgs.coreutils
+          pkgs.gnugrep
         ];
         text = ''
           if [[ $# -lt 1 || $1 == -h || $1 == --help ]]; then
@@ -70,59 +116,134 @@ in
           entry=$(jq -ce --arg u "$user" '.[$u]' /etc/homed-users.json) ||
             { echo "$user não é conta do homed neste host (my.users.$user.homed)." >&2; exit 1; }
           field() { jq -r --arg f "$1" '.[$f] // empty' <<<"$entry"; }
+          uid=$(field uid)
+
+          # A senha é pedida uma vez e passada ao homectl pelo ambiente
+          # (NEWPASSWORD na criação, PASSWORD para abrir o home).
+          ask() { local p; printf '%s' "$1" >/dev/tty; read -rs p </dev/tty; echo >/dev/tty; printf '%s' "$p"; }
 
           if homectl inspect "$user" >/dev/null 2>&1; then
-            echo "A conta $user já existe no homed; só a ativação do home-manager."
+            echo "A conta $user já existe no homed: só a preparação do home."
+            if [[ -z ''${PASSWORD:-} ]]; then
+              PASSWORD=$(ask "Senha de $user: ")
+              export PASSWORD
+            fi
           else
-            echo "Criando a conta $user (o homectl pede a senha nova)..."
-            homectl create "$user"               --uid="$(field uid)"               --real-name="$(field realName)"               --member-of="$(jq -r '.groups | join(",")' <<<"$entry")"               --shell="$(field shell)"               "$@"
+            if [[ -z ''${NEWPASSWORD:-} ]]; then
+              while :; do
+                NEWPASSWORD=$(ask "Senha nova de $user: ")
+                [[ -n $NEWPASSWORD ]] || { echo "A senha não pode ser vazia."; continue; }
+                [[ $(ask "Repita a senha: ") == "$NEWPASSWORD" ]] && break
+                echo "As senhas não conferem; de novo."
+              done
+            fi
+            export NEWPASSWORD
+            export PASSWORD=''${PASSWORD:-$NEWPASSWORD}
+            echo "Criando a conta $user..."
+            mapfile -t extra < <(jq -r '.createArgs[]' <<<"$entry")
+            homectl create "$user" \
+              --uid="$uid" \
+              --real-name="$(field realName)" \
+              --member-of="$(jq -r '.groups | join(",")' <<<"$entry")" \
+              --shell="$(field shell)" \
+              "''${extra[@]}" "$@"
           fi
 
-          activation=$(field homeManager)
-          if [[ -z $activation ]]; then
-            echo "Sem home-manager declarado para $user: pronto."
-            exit 0
+          # Abre o home pelo tempo da preparação e o tranca de novo, se não
+          # estava aberto. activate/deactivate explícitos, não `homectl with`:
+          # o homed tranca sozinho o home de quem fica sem sessões, e assim ele
+          # só fecha quando a preparação termina.
+          if homectl inspect "$user" | grep -q 'State: active'; then
+            opened=false
+          else
+            homectl activate "$user"
+            opened=true
           fi
-          echo "Primeira ativação do home-manager (o homectl pede a senha de $user para abrir o home)..."
-          home=/home/$user
-          homectl with "$user" -- runuser -u "$user" -- env -i             HOME="$home" USER="$user" LOGNAME="$user"             PATH=/run/current-system/sw/bin             HOME_MANAGER_BACKUP_EXT=bkp             "$activation/activate"
+          # O grupo pessoal do homed tem o mesmo número do UID.
+          status=0
+          ${lib.getExe homedPopulate} "$user" "$uid" "$uid" "$(field homeManager)" || status=$?
+          if $opened; then
+            homectl deactivate "$user" || true
+          fi
+          [[ $status -eq 0 ]] || { echo "A preparação do home de $user falhou." >&2; exit "$status"; }
           echo "Pronto: $user pode entrar pelo greeter."
+        '';
+      };
+
+      homedFirstboot = pkgs.writeShellApplication {
+        name = "homed-firstboot";
+        runtimeInputs = [
+          config.systemd.package
+          pkgs.jq
+          homedCreate
+        ];
+        text = ''
+          for user in $(jq -r 'keys[]' /etc/homed-users.json); do
+            homectl inspect "$user" >/dev/null 2>&1 && continue
+            printf '\033[H\033[2J'
+            echo "Primeiro boot: criando a conta $user (systemd-homed)."
+            echo "O home fica cifrado com a senha escolhida aqui; a YubiKey pode ser"
+            echo "cadastrada depois com: homectl update $user --fido2-device=auto"
+            echo
+            until homed-create "$user"; do
+              echo
+              echo "Não deu certo; tente de novo."
+            done
+          done
         '';
       };
     in
     {
-      options.my.homedUsers = lib.mkOption {
-        description = ''
-          Contas do systemd-homed deste host; por padrão, as de my.users com
-          homed = true. O teste de VM (flake/tests.nix) define as suas.
-        '';
-        type = lib.types.attrsOf (
-          lib.types.submodule {
-            options = {
-              uid = lib.mkOption { type = lib.types.int; };
-              groups = lib.mkOption { type = lib.types.listOf lib.types.str; };
-              realName = lib.mkOption { type = lib.types.str; };
-              homeManager = lib.mkOption {
-                type = lib.types.nullOr lib.types.package;
-                default = null;
-                description = "Pacote de ativação do home-manager (com bin/../activate); null: sem ativação.";
+      options.my = {
+        homedUsers = lib.mkOption {
+          description = ''
+            Contas do systemd-homed deste host; por padrão, as de my.users com
+            homed = true. O teste de VM (flake/tests.nix) define as suas.
+          '';
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                uid = lib.mkOption { type = lib.types.int; };
+                groups = lib.mkOption { type = lib.types.listOf lib.types.str; };
+                realName = lib.mkOption { type = lib.types.str; };
+                createArgs = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "Opções a mais do homectl create (antes das da linha de comando).";
+                };
+                homeManager = lib.mkOption {
+                  type = lib.types.nullOr lib.types.package;
+                  default = null;
+                  description = "Pacote de ativação do home-manager (com ./activate); null: sem ativação.";
+                };
               };
-            };
-          }
-        );
-        default = lib.mapAttrs (name: u: {
-          inherit (u) uid;
-          groups = config.my.accountGroups.${name};
-          realName = inputs.nix-secrets.${name}.fullName or name;
-          homeManager = config.my.homeConfigurations.${name}.activationPackage or null;
-        }) homedUsers;
-        defaultText = lib.literalMD "as contas de my.users com homed = true";
+            }
+          );
+          default = lib.mapAttrs (name: u: {
+            inherit (u) uid;
+            groups = config.my.accountGroups.${name};
+            realName = inputs.nix-secrets.${name}.fullName or name;
+            homeManager = config.my.homeConfigurations.${name}.activationPackage or null;
+          }) homedUsers;
+          defaultText = lib.literalMD "as contas de my.users com homed = true";
+        };
+
+        homedSeedDir = lib.mkOption {
+          type = lib.types.str;
+          default = "/persist/homed-seed";
+          description = ''
+            Área de espera (só do root) do que o instalador põe no home das
+            contas homed antes de elas existirem: <dir>/<usuário>/<caminho no
+            home>. O homed-create move o conteúdo para o home e apaga o resto.
+          '';
+        };
       };
 
       config = lib.mkIf (cfg != { }) {
         services.homed = {
           enable = true;
-          # Contas criadas pela receita, nunca pelo assistente do primeiro boot.
+          # Contas criadas pelo homed-firstboot/homed-create, com os dados do
+          # Nix, nunca pelo assistente genérico do homectl.
           promptOnFirstBoot = false;
           settings.Home = {
             DefaultStorage = "luks";
@@ -142,6 +263,37 @@ in
         );
 
         environment.systemPackages = [ homedCreate ];
+
+        systemd.tmpfiles.rules = [ "d ${seedDir} 0700 root root - -" ];
+
+        # Antes do greeter e do getty do tty1, que ele usa; sai na hora quando
+        # todas as contas existem.
+        systemd.services.homed-firstboot = {
+          description = "Criação das contas do systemd-homed que ainda não existem";
+          wantedBy = [ "multi-user.target" ];
+          requires = [ "systemd-homed.service" ];
+          after = [
+            "systemd-homed.service"
+            "systemd-user-sessions.service"
+            "plymouth-quit-wait.service"
+          ];
+          before = [
+            "display-manager.service"
+            "getty@tty1.service"
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStartPre = lib.optional config.boot.plymouth.enable "-${config.boot.plymouth.package}/bin/plymouth quit";
+            ExecStart = lib.getExe homedFirstboot;
+            StandardInput = "tty";
+            StandardOutput = "tty";
+            StandardError = "tty";
+            TTYPath = "/dev/tty1";
+            TTYReset = true;
+            TTYVHangup = true;
+          };
+        };
 
         # Os grupos suplementares precisam existir em /etc/group: o homed
         # ignora os que não existem.

@@ -92,7 +92,10 @@ Depois da confirmação, o script:
 7. faz commit dos arquivos gerados (host e usuários), clona a configuração no
    `my.flakeDir` do host (padrão `/persist/etc/nixos`; em `barbudus` e
    `bigodon`, `~abutre/Projetos/lbssousa/nix-config-noctalia`), com dono
-   administrador, e roda `nixos-install`;
+   administrador, e roda `nixos-install`. Para uma conta do systemd-homed
+   (`homed = true`, como o `abutre`), o que iria para o home dela (o clone,
+   a chave age pessoal, o `u2f_keys`) fica em `/persist/homed-seed/<usuário>`,
+   só do root, até a conta ser criada no primeiro boot;
 8. deixa todos os usuários sem senha e expirados, aplica a senha do root
    escolhida no formulário, grava `/persist/etc/shadow` e registra a
    YubiKey para `pam_u2f` (`~/.config/Yubico/u2f_keys` de cada usuário do
@@ -110,8 +113,18 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
 
 ## Primeiro boot
 
+- Contas do systemd-homed (`homed = true`, como o `abutre`): antes do greeter,
+  o serviço `homed-firstboot` pede no tty1 a senha de cada uma que ainda não
+  existe e roda o `homed-create`. Ele cria a conta (home LUKS próprio, com
+  UID, grupos e nome da configuração), move para o home o que ficou em
+  `/persist/homed-seed` e faz a primeira ativação do home-manager. Essa senha
+  cifra o home e vale no greeter, na tela de bloqueio, no `run0` e no
+  `sudo`. A YubiKey entra depois: `homectl update <usuário>
+  --fido2-device=auto` (destrava o home com PIN e toque). Para criar à mão,
+  ou refazer a preparação de uma conta existente: `just homed-create
+  <usuário> [opções do homectl create]`.
 - O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
-- Todos os usuários começam sem senha, como no "definir senha no próximo
+- Os demais usuários começam sem senha, como no "definir senha no próximo
   login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro acesso" e
   pede direto a nova senha e a confirmação, e só então abre a sessão. Isso
   depende dos patches do greetd e do Noctalia Greeter no overlay
@@ -309,7 +322,8 @@ perfil (com o mesmo `pkgs` e o `osConfig` do host) e o publica em
 `homeConfigurations."<usuário>@<host>"`. O próprio usuário o aplica, sem run0
 nem rebuild do sistema. O `just switch` aplica também o perfil standalone de
 quem o chama; na instalação nova, o serviço `home-manager-bootstrap-<usuário>`
-faz a primeira ativação antes do greeter.
+faz a primeira ativação antes do greeter (nas contas homed, o
+`homed-firstboot`).
 
 ```bash
 just home switch   # hms: aplica o perfil standalone
