@@ -71,7 +71,7 @@
     {
       home.packages = [ package ];
 
-      xdg.configFile."BraveSoftware/Brave-Browser/NativeMessagingHosts/${manifest}".source =
+      xdg.configFile."BraveSoftware/Brave-Origin/NativeMessagingHosts/${manifest}".source =
         "${package}/etc/chromium/native-messaging-hosts/${manifest}";
 
       home.activation.keepassxcSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

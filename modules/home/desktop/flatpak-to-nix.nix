@@ -40,14 +40,15 @@
         };
         brave = {
           app = "com.brave.Browser";
-          from = "config/BraveSoftware";
-          to = ".config/BraveSoftware";
+          # O perfil do Brave em Flatpak vira o do Brave Origin.
+          from = "config/BraveSoftware/Brave-Browser";
+          to = ".config/BraveSoftware/Brave-Origin";
           process = "brave";
           drop = [
-            "Brave-Browser/SingletonLock"
-            "Brave-Browser/SingletonCookie"
-            "Brave-Browser/SingletonSocket"
-            "Brave-Browser/NativeMessagingHosts"
+            "SingletonLock"
+            "SingletonCookie"
+            "SingletonSocket"
+            "NativeMessagingHosts"
           ];
         };
         obs = {

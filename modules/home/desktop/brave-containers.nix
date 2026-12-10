@@ -1,4 +1,4 @@
-# Containers e Traffic Control do Brave (nixos/desktop/brave.nix) de cada
+# Containers e Traffic Control do Brave Origin (nixos/desktop/brave.nix) de cada
 # usuário com my.braveContainers.enable (por ora, só o abutre).
 #
 # O Firefox usa extensões para criar um container por fabricante e redirecionar
@@ -23,7 +23,7 @@
     }:
     let
       cfg = config.my.braveContainers;
-      profileDir = "${config.xdg.configHome}/BraveSoftware/Brave-Browser";
+      profileDir = "${config.xdg.configHome}/BraveSoftware/Brave-Origin";
 
       settings = pkgs.writeText "brave-containers.json" (
         builtins.toJSON {

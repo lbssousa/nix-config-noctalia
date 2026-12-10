@@ -1,5 +1,8 @@
-# Brave (nixpkgs), segundo navegador do sistema; o padrão é o Firefox, salvo
-# my.browser de cada usuário (home/base/xdg.nix).
+# Brave Origin (nixpkgs brave-origin), segundo navegador do sistema; o padrão
+# é o Firefox, salvo my.browser de cada usuário (home/base/xdg.nix). É o
+# Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria: os
+# recursos nem existem no binário. Perfil em ~/.config/BraveSoftware/Brave-Origin;
+# as políticas são as do Brave (/etc/brave/policies).
 #
 # Políticas em /etc/brave/policies/managed:
 #  - extensão do KeePassXC-Browser instalada por padrão (o usuário pode
@@ -7,17 +10,7 @@
 #    home/security/keepassxc.nix. As demais extensões vêm da sincronização
 #    de cada usuário;
 #  - sem o resolvedor DNS próprio (fica o systemd-resolved) e sem o aviso de
-#    navegador padrão;
-#  - "Brave Origin" (my.brave.origin, ligado por padrão), em origin.json: os
-#    mesmos recursos que a página Settings › System › Brave Origin desliga
-#    (kBraveOriginBrowserMetadata e kBraveOriginProfileMetadata em
-#    brave-core/browser/brave_origin/brave_origin_service_factory.cc). O
-#    upgrade para o Origin só se ativa pela interface; pelas políticas, o
-#    efeito é o mesmo, mas todas ficam travadas: as que o Origin deixa o
-#    usuário religar (P3A, ping de uso, IA local, Wayback Machine,
-#    Speedreader, Playlist, Web Discovery) não aceitam o nível
-#    "recommended" (can_be_recommended: false), o que deixa o resultado mais
-#    perto do Origin avulso, em que os recursos nem existem no binário.
+#    navegador padrão.
 #
 # Cores da Noctalia: o template "chromium-based" da comunidade grava
 # BrowserThemeColor em noctalia-color.json, que vale para a máquina inteira;
@@ -56,17 +49,6 @@ in
     in
     {
       options.my.brave = {
-        origin = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = ''
-            Brave como o Brave Origin para todos: sem Rewards e anúncios do
-            navegador, Wallet, VPN, Leo AI e IA local, News, Talk, Tor,
-            Speedreader, Playlist, Wayback Machine, Web Discovery, aliases de
-            e-mail, PSST, P3A e ping de uso (políticas travadas).
-          '';
-        };
-
         themeOwner = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = firstAdmin;
@@ -252,7 +234,7 @@ in
       };
 
       config = {
-        environment.systemPackages = [ pkgs.brave ];
+        environment.systemPackages = [ pkgs.brave-origin ];
 
         environment.etc = {
           "${policyDir}/nix.json" = {
@@ -266,30 +248,6 @@ in
             };
           };
 
-          # Os 16 recursos da página Brave Origin, com os valores que ela aplica.
-          "${policyDir}/origin.json" = lib.mkIf cfg.origin {
-            text = builtins.toJSON {
-              # Travados também no Origin.
-              TorDisabled = true;
-              BraveRewardsDisabled = true;
-              BraveWalletDisabled = true;
-              BraveAIChatEnabled = false;
-              BraveNewsDisabled = true;
-              BraveVPNDisabled = true;
-              BraveTalkDisabled = true;
-              EmailAliasesEnabled = false;
-              PsstEnabled = false;
-              # Só desligados por padrão no Origin; aqui travados (não aceitam
-              # o nível recommended).
-              BraveStatsPingEnabled = false;
-              BraveP3AEnabled = false;
-              BraveLocalAIEnabled = false;
-              BraveWaybackMachineEnabled = false;
-              BraveSpeedreaderEnabled = false;
-              BravePlaylistEnabled = false;
-              BraveWebDiscoveryEnabled = false;
-            };
-          };
         };
 
         # Gravável pelo dono da paleta; "f" (sem "+") preserva a cor entre
