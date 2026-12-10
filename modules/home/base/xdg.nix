@@ -34,9 +34,9 @@
           privateFlag = "--private-window";
         };
         brave = {
-          appId = "brave-browser";
-          desktop = "brave-browser.desktop";
-          command = "brave";
+          appId = "brave-origin";
+          desktop = "brave-origin.desktop";
+          command = "brave-origin";
           privateFlag = "--incognito";
         };
       };
