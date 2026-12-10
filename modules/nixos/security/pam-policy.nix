@@ -33,6 +33,14 @@
 # não aceita serviço vindo da configuração do usuário.
 # A sequência recomeça pela digital a cada bloqueio e a cada resume.
 #
+# Contas do systemd-homed (security/homed.nix): o NixOS põe o
+# pam_systemd_home, "sufficient", logo antes do pam_unix de cada pilha. Ele
+# destranca o home com a senha ou com a chave FIDO2 cadastrada no homed (PIN e
+# toque); para as contas locais responde "usuário desconhecido" e a pilha
+# segue. No sudo, run0 e polkit a digital e o pam_u2f continuam antes dele.
+# Na tela de bloqueio, essas contas vão direto ao "noctalia-lock"
+# (home/desktop/noctalia.nix).
+#
 # No painel do polkit da Noctalia, o botão "Usar senha" cria o sinalizador
 # /run/user/<uid>/noctalia-polkit-use-password e reinicia a sessão: um
 # pam_exec antes da digital vê o sinalizador (do próprio usuário, com menos de
@@ -120,6 +128,10 @@
         noctalia-lock-u2f = lib.mkIf fido2 {
           fprintAuth = false;
           unixAuth = false;
+          # Com o homed, o NixOS põe o pam_systemd_home em toda pilha, e aqui
+          # ele pediria a senha. As contas do homed nem usam este serviço (a
+          # tela de bloqueio delas pula a etapa da chave).
+          rules.auth.systemd_home.enable = lib.mkForce false;
         };
       };
     };

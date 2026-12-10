@@ -671,6 +671,12 @@ yubikey-test:
 test-greetd:
   cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.greetd-expired-password"
 
+# NixOS VM test: systemd-homed account with a password through the system PAM
+# stacks (modules/flake/tests.nix). Needs KVM.
+[group("verification")]
+test-homed:
+  cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.homed-password"
+
 # Boots a host's desktop in a throwaway VM (modules/nixos/core/vm.nix). The disk
 # image (<host>.qcow2) stays in `dir` between runs; delete it to start over.
 [group("verification")]

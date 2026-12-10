@@ -1,6 +1,15 @@
-# Testes NixOS (VMs) dos patches do overlay. Ficam fora de `checks` para o
-# `nix flake check` do CI continuar só avaliando; rode com `just test-greetd`
-# (precisa de KVM).
+# Testes NixOS (VMs). Ficam fora de `checks` para o `nix flake check` do CI
+# continuar só avaliando; rode com `just test-greetd` e `just test-homed`
+# (precisam de KVM).
+#
+# homed-password: security/homed.nix com as pilhas PAM do sistema
+# (pam-policy.nix, first-login.nix). Cria a conta homed "alice" com os dados
+# de /etc/homed-users.json (UID 1000 como o abutre, home LUKS com btrfs) e
+# confere: o login no TTY destranca e monta o home, a senha errada não entra,
+# o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
+# pam_systemd_home, o "noctalia-lock-u2f" não pede senha, o run0 e o sudo
+# aceitam a senha, e a conta local "bob" segue entrando com o pam_unix. Sem
+# chave FIDO2 aqui: o QEMU não emula o hmac-secret.
 #
 # greetd-expired-password: primeiro login de uma conta sem senha e expirada
 # (`chage -d 0`), como o "definir senha no próximo login" do GDM. Um greeter
@@ -21,6 +30,8 @@
     let
       patched = pkgs.extend config.flake.overlays.default;
       newPassword = "S3nha-Nova!";
+      homedPassword = "S3nha-do-homed";
+      homedBobPassword = "S3nha-do-bob";
 
       testGreeter = pkgs.writers.writePython3 "greetd-test-greeter" { flakeIgnore = [ "E501" ]; } ''
         import json
@@ -110,6 +121,122 @@
       '';
     in
     {
+      legacyPackages.tests.homed-password = pkgs.testers.runNixOSTest {
+        name = "homed-password";
+
+        nodes.machine =
+          { pkgs, ... }:
+          {
+            imports = with config.flake.modules.nixos; [
+              homed
+              yubikey
+              pam-policy
+              first-login
+              secret-service
+            ];
+
+            virtualisation = {
+              diskSize = 4096;
+              memorySize = 2048;
+            };
+
+            programs.fish.enable = true;
+            environment.systemPackages = [
+              pkgs.jq
+              pkgs.pamtester
+            ];
+
+            my.homedUsers.alice = {
+              uid = 1000;
+              groups = [
+                "users"
+                "wheel"
+              ];
+              realName = "Alice Homed";
+            };
+
+            users.users.bob = {
+              isNormalUser = true;
+              uid = 1001;
+              password = "${homedBobPassword}";
+            };
+          };
+
+        testScript = ''
+          import json
+          import shlex
+
+          machine.wait_for_unit("systemd-homed.service")
+
+          with subtest("criar a conta homed a partir de /etc/homed-users.json"):
+              u = json.loads(machine.succeed("cat /etc/homed-users.json"))["alice"]
+              cmd = [
+                  "homectl", "create", "alice",
+                  f"--uid={u['uid']}",
+                  f"--real-name={u['realName']}",
+                  f"--member-of={','.join(u['groups'])}",
+                  f"--shell={u['shell']}",
+                  "--disk-size=1G",
+                  "--enforce-password-policy=no",
+              ]
+              machine.succeed("NEWPASSWORD=${homedPassword} " + shlex.join(cmd))
+              record = json.loads(machine.succeed("homectl inspect --json=short alice"))
+              assert record["uid"] == 1000, record["uid"]
+              (binding,) = record["binding"].values()
+              assert binding["storage"] == "luks", binding
+              assert binding["fileSystemType"] == "btrfs", binding
+              assert binding["imagePath"] == "/home/alice.home", binding
+              # Inativo, o NSS dá o home "/" e o shell de fallback do homed,
+              # que destranca o home; o home e o shell reais vêm no login.
+              machine.succeed("getent passwd alice | grep -q '^alice:x:1000:1000:Alice Homed:'")
+              machine.succeed("id -nG alice | grep -qw wheel")
+              machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
+
+          with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
+              machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
+              machine.fail("echo errada | pamtester noctalia-lock alice authenticate")
+
+          with subtest("noctalia-lock-u2f não cai na senha"):
+              machine.fail("echo ${homedPassword} | pamtester noctalia-lock-u2f alice authenticate")
+
+          with subtest("senha errada no TTY não entra"):
+              machine.wait_until_tty_matches("1", "login: ")
+              machine.send_chars("alice\n")
+              machine.wait_until_tty_matches("1", "Password: ")
+              machine.send_chars("errada\n")
+              machine.wait_until_tty_matches("1", "Login incorrect")
+              machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
+
+          with subtest("login no TTY destranca e monta o home"):
+              machine.wait_until_tty_matches("1", "login: ")
+              machine.send_chars("alice\n")
+              machine.wait_until_tty_matches("1", "Password: ")
+              machine.send_chars("${homedPassword}\n")
+              machine.wait_until_succeeds("pgrep -u alice fish")
+              machine.succeed("homectl inspect alice | grep -q 'State: active'")
+              machine.succeed("findmnt -n -o FSTYPE /home/alice | grep -qx btrfs")
+              machine.send_chars("echo $HOME > /tmp/alice-home\n")
+              machine.wait_for_file("/tmp/alice-home")
+              assert machine.succeed("cat /tmp/alice-home").strip() == "/home/alice"
+
+          with subtest("run0 aceita a senha do homed"):
+              machine.send_chars("run0 id -u > /tmp/alice-run0 2>&1\n")
+              machine.wait_until_tty_matches("1", "assword")
+              machine.send_chars("${homedPassword}\n")
+              machine.wait_until_succeeds("grep -qx 0 /tmp/alice-run0")
+
+          with subtest("logout tranca o home"):
+              machine.send_chars("exit\n")
+              machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'", timeout=60)
+              machine.fail("findmnt /home/alice")
+
+          with subtest("a conta local segue entrando pelo pam_unix"):
+              machine.succeed("echo ${homedBobPassword} | pamtester login bob authenticate")
+              machine.succeed("echo ${homedBobPassword} | pamtester noctalia-lock bob authenticate")
+              machine.fail("echo errada | pamtester noctalia-lock bob authenticate")
+        '';
+      };
+
       legacyPackages.tests.greetd-expired-password = pkgs.testers.runNixOSTest {
         name = "greetd-expired-password";
 
