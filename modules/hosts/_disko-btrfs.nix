@@ -50,7 +50,7 @@ in
           # Main LUKS-encrypted partition
           luks = {
             name = "luks";
-            # partlabel fixo: /dev/disk/by-partlabel/luks (enroll-tpm2.sh)
+            # partlabel fixo: /dev/disk/by-partlabel/luks (just tpm2-enroll)
             label = "luks";
             size = "100%";
             content = {

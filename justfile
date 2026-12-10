@@ -362,6 +362,107 @@ secureboot-enroll:
   echo "Keys enrolled. Reboot, turn Secure Boot on in the firmware if it is still"
   echo "off, and check with: just secureboot-status"
 
+# LUKS unlock by the TPM2 (modules/nixos/security/tpm2.nix). The policy binds
+# PCRs 0 (firmware), 2 (option ROMs) and 7 (Secure Boot state), plus PCR 15
+# required to be zero: the initrd extends it with the volume key right after
+# unlocking (crypttab tpm2-measure-pcr=yes), so the TPM releases the key once
+# per boot, before any volume (genuine or forged) is open, and never to the
+# running system. Override with: just tpm2_pcrs=0+2+15:sha256=<zeros> tpm2-enroll
+luks_device := env_var_or_default("LUKS_DEVICE", "/dev/disk/by-partlabel/luks")
+zero_sha256 := "0000000000000000000000000000000000000000000000000000000000000000"
+tpm2_pcrs := env_var_or_default("TPM2_PCRS", "0+2+7+15:sha256=" + zero_sha256)
+
+# TPM, the LUKS token slots (TPM2 policy, recovery key) and PCR 15.
+[group("tpm2")]
+tpm2-status:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  dev="{{luks_device}}"
+  echo "TPM: $(ls /dev/tpm* 2>/dev/null | tr '\n' ' ' || echo none)"
+  echo "LUKS: $dev"
+  echo ""
+  systemd-cryptenroll "$dev"
+  echo ""
+  cryptsetup luksDump "$dev" | grep -A8 'systemd-tpm2' || echo "No TPM2 token: run just tpm2-enroll"
+  echo ""
+  pcr15="$(systemd-analyze pcrs 15 2>/dev/null | awk '$1 == "15" { print $NF }')"
+  if [[ "$pcr15" == "{{zero_sha256}}" ]]; then
+    echo "--  PCR 15 is zero: the booted initrd does not measure the volume key."
+  elif [[ -n "$pcr15" ]]; then
+    echo "OK  PCR 15 measured by the initrd (${pcr15:0:16}…): the TPM refuses the key to the running system."
+  fi
+  cryptsetup luksDump "$dev" | grep -q 'systemd-recovery' \
+    || echo "--  No recovery key: just tpm2-recovery-key"
+
+# An existing TPM2 slot is replaced only after the new one is in, so a failed
+# run never leaves the disk without one. Run it again after firmware updates
+# or Secure Boot changes; --force enrolls PCR 15 even when the initrd does not
+# measure it.
+# Enrolls the TPM2 for the LUKS volume (asks for the passphrase).
+[group("tpm2")]
+tpm2-enroll *flags:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  dev="{{luks_device}}"
+  pcrs="{{tpm2_pcrs}}"
+  force=false
+  for flag in {{flags}}; do
+    case "$flag" in
+      --force) force=true ;;
+      *) echo "error: unknown flag '$flag' (only --force)" >&2; exit 1 ;;
+    esac
+  done
+  [[ -b "$dev" ]] || { echo "error: no LUKS device at $dev (set LUKS_DEVICE)" >&2; exit 1; }
+  cryptsetup isLuks "$dev" || { echo "error: $dev is not a LUKS volume" >&2; exit 1; }
+  compgen -G '/dev/tpm*' >/dev/null || { echo "error: no TPM at /dev/tpm* (enable it in the firmware)" >&2; exit 1; }
+  # The PCR 15 rule only protects anything when the booted initrd extends PCR
+  # 15 after unlocking; then it is no longer zero by now.
+  if [[ "$pcrs" == *"15:sha256={{zero_sha256}}"* ]]; then
+    pcr15="$(systemd-analyze pcrs 15 2>/dev/null | awk '$1 == "15" { print $NF }')"
+    if [[ "$pcr15" == "{{zero_sha256}}" && "$force" != true ]]; then
+      echo "error: PCR 15 is still zero: the booted initrd does not measure the volume key." >&2
+      echo "Boot a generation with tpm2-measure-pcr=yes (just boot, reboot) or use --force." >&2
+      exit 1
+    fi
+  fi
+  wipe=()
+  if cryptsetup luksDump "$dev" | grep -q 'systemd-tpm2'; then
+    echo "Replacing the existing TPM2 slot (removed only after the new one is enrolled)."
+    wipe=(--wipe-slot=tpm2)
+  fi
+  echo "Enrolling the TPM2 on $dev with PCRs $pcrs..."
+  systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs="$pcrs" "${wipe[@]}" "$dev"
+  echo ""
+  cryptsetup luksDump "$dev" | grep -A8 'systemd-tpm2' || true
+  cryptsetup luksDump "$dev" | grep -q 'systemd-recovery' \
+    || echo "--  No recovery key yet. Create one and keep it in KeePassXC: just tpm2-recovery-key"
+
+# For when the TPM refuses and the passphrase is lost: store the key it prints
+# in KeePassXC.
+# Adds a LUKS recovery key.
+[group("tpm2")]
+tpm2-recovery-key:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  systemd-cryptenroll --recovery-key "{{luks_device}}"
+
+# E.g. before handing the hardware over; the disk then asks for the
+# passphrase on every boot.
+# Removes the TPM2 slot from the LUKS volume.
+[group("tpm2")]
+tpm2-revoke:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [[ $EUID -eq 0 ]] || exec run0 bash "$0" "$@"
+  read -rp "Remove the TPM2 slot from {{luks_device}}? [y/N] " answer
+  case "$answer" in
+    [yY]*) systemd-cryptenroll --wipe-slot=tpm2 "{{luks_device}}" ;;
+    *) echo "Cancelled." ;;
+  esac
+
 # Run inside `nix develop`.
 # Copies the age keys from an unlocked nix-keys clone to the installation vault
 # (secretspec "install"): the KeePassXC database.
