@@ -3,7 +3,7 @@
 #
 # Automates the steps described in INSTALLATION.md:
 #   0a. (--age-keys-from-vault) Fetches the age keys from the vault
-#       (Bitwarden, scripts/lib/vault.sh), as the calling user
+#       (SecretSpec.kdbx, scripts/lib/vault.sh), as the calling user
 #   0b. Clones and unlocks the nix-keys repository via git-crypt
 #   1.  Asks every question (gum form) and shows a summary to confirm
 #   2.  Writes the chosen disk to the host file
@@ -49,12 +49,9 @@
 #   --age-keys-from-vault
 #                       Reads the age keys (system and per user) declared in
 #                       the "install" profile of secretspec.toml from the
-#                       vault (Bitwarden). Replaces
+#                       vault (SecretSpec.kdbx). Replaces
 #                       nix-keys/git-crypt. Run WITHOUT sudo —
 #                       install-from-vault.sh unlocks the vault first.
-#   --age-keys-from-bitwarden
-#                       The same with VAULT_PROVIDER=bitwarden (kept for old
-#                       instructions).
 #   --luks-password-file
 #                       File with the LUKS passphrase. Without it, the
 #                       interactive form asks for it (and, with
@@ -131,10 +128,10 @@ fi
 gum() { command "${INSTALL_GUM:-gum}" "$@"; }
 
 # ---------------------------------------------------------------------------
-# 0a. Vault (Bitwarden) — runs as the calling user, before sudo
+# 0a. Vault (KeePassXC) — runs as the calling user, before sudo
 # ---------------------------------------------------------------------------
-# The vault session (BW_SESSION + the bw data in this user's $HOME) belongs to
-# the live user, so
+# The vault session (VAULT_KDBX and SECRETSPEC_KDBX_PASSWORD in the environment)
+# belongs to the live user, so
 # the secrets are fetched here, before the re-execution as root. They go to a
 # 0700 directory in RAM ($XDG_RUNTIME_DIR), handed to the root process via
 # INSTALL_VAULT_KEYS_DIR and removed when the script exits:
@@ -184,12 +181,13 @@ _vault_mode=false
 for _arg in "$@"; do
   case "$_arg" in
     --age-keys-from-vault) _vault_mode=true ;;
-    --age-keys-from-bitwarden) _vault_mode=true; export VAULT_PROVIDER=bitwarden ;;
   esac
 done
 if [[ "$_vault_mode" == "true" && -z "${INSTALL_VAULT_KEYS_DIR:-}" ]]; then
   [[ $EUID -ne 0 ]] || die "--age-keys-from-vault: run the script WITHOUT sudo (it elevates itself after reading the vault)."
   _vault_fetch_secrets
+  # The root process only needs the keys already fetched.
+  unset SECRETSPEC_KDBX_PASSWORD
 fi
 
 # ---------------------------------------------------------------------------
@@ -281,7 +279,7 @@ while [[ $# -gt 0 ]]; do
     --disk)           OPT_DISK="$2";          shift 2 ;;
     --nix-keys-dir)   OPT_NIX_KEYS_DIR="$2";  shift 2 ;;
     --age-keys-backup) OPT_AGE_KEYS_BACKUP="$2"; shift 2 ;;
-    --age-keys-from-vault | --age-keys-from-bitwarden) OPT_AGE_KEYS_FROM_VAULT=true; shift ;;
+    --age-keys-from-vault) OPT_AGE_KEYS_FROM_VAULT=true; shift ;;
     --luks-password-file) OPT_LUKS_PASSWORD_FILE="$2"; shift 2 ;;
     --user)
       # Format: "login:Full Name:sudo|nosudo"
@@ -344,11 +342,9 @@ Options:
   --age-keys-from-vault
                       Reads the age keys (system and per user) of the
                       "install" profile of secretspec.toml from the vault
-                      (Bitwarden) instead of
+                      (KeePassXC) instead of
                       nix-keys. Run WITHOUT sudo
                       (scripts/install-from-vault.sh unlocks the vault first).
-  --age-keys-from-bitwarden
-                      The same, with the Bitwarden provider.
   --luks-password-file
                       File with the LUKS passphrase. Without it, the form
                       asks for it (with --non-interactive, disko asks).
@@ -378,7 +374,7 @@ nothing touches the disk before that. In the prompts, Esc starts the
 questions over and Ctrl+C cancels.
 
 This script automates the steps described in INSTALLATION.md:
-  0a. (--age-keys-from-vault) Reads the keys from the vault (Bitwarden)
+  0a. (--age-keys-from-vault) Reads the keys from the vault (SecretSpec.kdbx)
   0b. Clones and unlocks the nix-keys repository via git-crypt
   1.  Asks every question (gum form) and shows a summary to confirm
   2.  Writes the chosen disk to the host file
@@ -1427,7 +1423,6 @@ echo -e "      (see ${BOLD}INSTALLATION.md${RESET} → 'Secure Boot')"
 echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}sudo scripts/enroll-tpm2.sh${RESET}"
 if [[ "$OPT_AGE_KEYS_FROM_VAULT" == "true" ]]; then
   echo -e "    • Personal age keys already installed from the vault (step 7b)."
-  echo -e "    • install-from-vault.sh locks the vault on exit (otherwise ${CYAN}bw lock${RESET})."
 else
   echo -e "    • Clone and unlock nix-keys for each user that uses sops in Home Manager:"
   echo -e "        ${CYAN}# Example for the abutre user:${RESET}"

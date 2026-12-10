@@ -3,10 +3,12 @@
 # stored in a vault (recommended path in INSTALLATION.md)
 #
 # Wraps every manual step around install.sh:
-#   1. Provides git, openssh, gum and the vault tools (bw + secretspec),
+#   1. Provides git, openssh, gum and the vault tool (secretspec),
 #      re-running itself inside `nix shell` with the nixpkgs pinned in
 #      flake.lock when any is missing
-#   2. Unlocks the vault: Bitwarden (master password + YubiKey OTP)
+#   2. Unlocks the vault: SecretSpec.kdbx (password only; Dropbox, folder
+#      KeePass), copied to the live system (a USB stick, or downloaded from
+#      dropbox.com)
 #   3. Checks that every required key of the secretspec "install" profile is
 #      there
 #   4. Imports the YubiKey resident SSH keys for nix-secrets
@@ -15,18 +17,15 @@
 #   6. Locks the vault on exit, whatever the outcome
 #
 # Usage:
-#   bash scripts/install-from-vault.sh [--email <e-mail>] [--no-yubikey-ssh]
-#                                      [install.sh options...]
+#   bash scripts/install-from-vault.sh [--database <SecretSpec.kdbx>]
+#                                      [--no-yubikey-ssh] [install.sh options...]
 #
 # Options:
-#   --email           Bitwarden account (default: $BW_EMAIL, else asks)
+#   --database        The SecretSpec database (default: $VAULT_KDBX, else
+#                     ~/Dropbox/KeePass/SecretSpec.kdbx if present, else asks)
 #   --no-yubikey-ssh  Don't import the YubiKey SSH keys (another key in the
 #                     ssh-agent reaches nix-secrets)
 #   Anything else is passed to install.sh (--host, --disk, --user, ...).
-#
-# Environment:
-#   BW_2FA_METHOD     Bitwarden two-step login method (default 3, YubiKey OTP;
-#                     see scripts/lib/bitwarden.sh)
 
 set -euo pipefail
 
@@ -38,7 +37,7 @@ RESET='\033[0m'
 info() { echo -e "${CYAN}[INFO]${RESET} $*"; }
 die()  { echo -e "${RED}[ERRO]${RESET} $*" >&2; exit 1; }
 
-[[ $EUID -ne 0 ]] || die "Run WITHOUT sudo: the vault session belongs to the live user (install.sh elevates itself)."
+[[ $EUID -ne 0 ]] || die "Run WITHOUT run0/sudo: the vault session belongs to the live user (install.sh elevates itself)."
 
 ORIG_ARGS=("$@")
 OPT_YUBIKEY_SSH=true
@@ -46,7 +45,7 @@ INSTALL_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --provider)       export VAULT_PROVIDER="$2"; shift 2 ;;
-    --email)          export BW_EMAIL="$2"; shift 2 ;;
+    --database)       export VAULT_KDBX="$2"; shift 2 ;;
     --no-yubikey-ssh) OPT_YUBIKEY_SSH=false; shift ;;
     --help | -h)      sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)                INSTALL_ARGS+=("$1"); shift ;;

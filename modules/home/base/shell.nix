@@ -31,8 +31,8 @@
         dkc = "podman-compose";
         # O sistema é reconstruído a partir do clone de trabalho (/etc/nixos),
         # inclusive com alterações não commitadas; o flake é avaliado pelo
-        # próprio usuário (que alcança o nix-secrets pelo agente SSH do
-        # Bitwarden) e só a ativação usa run0.
+        # próprio usuário (que alcança o nix-secrets pelo agente SSH) e só a
+        # ativação usa run0.
         nrs = "${sysJust} switch";
         nrb = "${sysJust} boot";
         nrt = "${sysJust} test";

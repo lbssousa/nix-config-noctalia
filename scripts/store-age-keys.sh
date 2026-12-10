@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # store-age-keys.sh — Copies the sops-nix age keys from an unlocked nix-keys
-# clone to the installation vault (secretspec profile "install"): Bitwarden,
-# through SecretSpec.
+# clone to the installation vault (secretspec profile "install"):
+# SecretSpec.kdbx in Dropbox, through SecretSpec (scripts/lib/vault.sh).
 #
 # For each AGE_KEY_* declared in the "install" profile of secretspec.toml:
 #   AGE_KEY_SYSTEM  ← <nix-keys>/sops/age/keys.txt
@@ -10,12 +10,13 @@
 # recipients in nix-secrets/.sops.yaml. Layout in the vault: scripts/lib/vault.sh.
 #
 # Usage:
-#   bash scripts/store-age-keys.sh [--nix-keys-dir <dir>] [--email <e-mail>]
+#   bash scripts/store-age-keys.sh [--nix-keys-dir <dir>] [--database <SecretSpec.kdbx>]
 #
 # Options:
 #   --nix-keys-dir  Unlocked nix-keys clone (default: ../nix-keys, sibling of
 #                   this repository)
-#   --email         Bitwarden account, if a login is needed (default: $BW_EMAIL)
+#   --database      The SecretSpec database (default: $VAULT_KDBX, else
+#                   ~/Dropbox/KeePass/SecretSpec.kdbx; created if missing)
 
 set -euo pipefail
 
@@ -35,7 +36,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --provider)     export VAULT_PROVIDER="$2"; shift 2 ;;
     --nix-keys-dir) OPT_NIX_KEYS_DIR="$2"; shift 2 ;;
-    --email)        export BW_EMAIL="$2"; shift 2 ;;
+    --database)     export VAULT_KDBX="$2"; shift 2 ;;
     --help | -h)    sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)              die "Unknown option: $1" ;;
   esac

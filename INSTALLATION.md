@@ -7,8 +7,9 @@ o Secure Boot e o TPM2, feitos depois do primeiro boot.
 ## Pré-requisitos
 
 - ISO gráfica ou mínima do NixOS (unstable) num pendrive.
-- As chaves age no Bitwarden, migradas antes (ver
-  [Chaves no cofre](#chaves-no-cofre)), **ou** a YubiKey (chave SSH residente
+- As chaves age no `SecretSpec.kdbx` (pasta `KeePass` do Dropbox), gravadas
+  antes (ver [Chaves no cofre](#chaves-no-cofre)) e copiadas para um pendrive
+  ou baixadas do dropbox.com no ambiente live, **ou** a YubiKey (chave SSH residente
   para o GitHub e chave GPG para o git-crypt do `nix-keys`).
 - Firmware em modo UEFI, com Secure Boot **desligado** e, de preferência, já
   em **Setup Mode** (chaves de fábrica apagadas) — ver [Secure Boot](#secure-boot).
@@ -16,22 +17,21 @@ o Secure Boot e o TPM2, feitos depois do primeiro boot.
 
 ## Instalação automatizada
 
-### Com o cofre: Bitwarden (recomendado)
+### Com o cofre: SecretSpec.kdbx (recomendado)
 
 Como o usuário comum (**sem** sudo):
 
 ```bash
 nix-shell -p git --run "git clone https://github.com/lbssousa/nix-config-noctalia /tmp/nix-config-noctalia"
-bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh
+bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh --database /caminho/do/SecretSpec.kdbx
 ```
 
 O `install-from-vault.sh` faz o resto:
 
-1. traz `git`, `openssh`, `gum`, `bitwarden-cli` e `secretspec` via
-   `nix shell`, do `nixpkgs` travado no `flake.lock`;
-2. destrava o Bitwarden: e-mail, senha mestra e o código OTP da YubiKey
-   (toque **longo**, slot 2; o slot 1 guarda o desafio-resposta HMAC-SHA1).
-   Outro segundo fator: `BW_2FA_METHOD=0` (aplicativo autenticador);
+1. traz `git`, `openssh`, `gum` e `secretspec` via `nix shell`, do `nixpkgs`
+   travado no `flake.lock`;
+2. pede a senha do `SecretSpec.kdbx` (só senha: o provedor `kdbx` do
+   SecretSpec não aceita a YubiKey) e confere se ela abre o cofre;
 3. confere se a `AGE_KEY_SYSTEM` está no cofre;
 4. importa as chaves SSH residentes da YubiKey para o `nix-secrets`
    (`import-ssh-yubikey.sh`; pule com `--no-yubikey-ssh` se outra chave do
@@ -39,9 +39,9 @@ O `install-from-vault.sh` faz o resto:
 5. roda `install.sh --age-keys-from-vault` (que se eleva sozinho);
 6. tranca o cofre ao sair, mesmo em caso de erro.
 
-Sem perguntas: `--email` (ou `BW_EMAIL`). As demais opções do `install.sh`
-(`--host`, `--disk`, `--user`, ...) são repassadas. O antigo
-`install-from-bitwarden.sh` continua funcionando (é o `install-from-vault.sh`).
+Sem `--database`, usa `VAULT_KDBX`, depois `~/Dropbox/KeePass/SecretSpec.kdbx`
+se existir, e por fim pergunta. As demais opções do `install.sh` (`--host`,
+`--disk`, `--user`, ...) são repassadas.
 
 Das chaves do perfil `install`, `AGE_KEY_SYSTEM` vai para
 `/persist/etc/sops/age/keys.txt` e cada `AGE_KEY_<LOGIN>` para
@@ -71,14 +71,14 @@ sudo bash /tmp/nix-config-noctalia/scripts/install.sh
 
 O script faz **todas as perguntas antes de qualquer ação**, num formulário
 com o `gum` (como o instalador do Omarchy): host, disco, senha do LUKS,
-usuários novos, chave age do sistema (se não veio do Bitwarden nem do
+usuários novos, chave age do sistema (se não veio do cofre nem do
 `nix-keys`) e, opcionalmente, a senha do root (guardada só como hash). Em
 seguida mostra um resumo e pede uma única confirmação; nada toca o disco
 antes disso. Em qualquer pergunta, Esc recomeça o formulário e Ctrl+C cancela.
 
 Depois da confirmação, o script:
 
-1. lê as chaves do Bitwarden ou desbloqueia o `nix-keys` (chaves age do
+1. lê as chaves do cofre ou desbloqueia o `nix-keys` (chaves age do
    sops-nix) — isso acontece antes do formulário;
 2. grava o disco em `modules/hosts/<host>/default.nix`;
 3. particiona com o disko (`--flake .#<host>`): ESP + LUKS (`crypted`) → LVM
@@ -121,25 +121,25 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a
   chave.
-- Os apps gráficos de usuário são Flatpaks (Flathub e o remoto OCI do
-  ArtCraft). O serviço `flatpak-managed-install` os baixa no primeiro boot com
-  rede, o que pode levar alguns minutos (`journalctl -u flatpak-managed-install`).
-  Depois disso eles atualizam todo dia. `/var/lib/flatpak` persiste em
-  `/persist`, e os dados de cada app ficam em `~/.var/app/<id>`.
+- Os apps gráficos vêm todos do nixpkgs (sem Flatpak). O KeePassXC sobe na
+  bandeja; abra nele o cofre pessoal (o Dropbox do `abutre` o sincroniza
+  depois do login na conta).
 
-### Migração de um host com os apps nativos
+### Migração de um host com os apps em Flatpak
 
-Na primeira ativação depois da migração para Flatpak, o home-manager copia
-uma vez os dados dos apps nativos para `~/.var/app/<id>`:
-- Bitwarden (`~/.config/Bitwarden`);
-- OBS, Inkscape, Kdenlive, Xournal++, Zoom, OnlyOffice, Pinta, FontForge e LocalSend.
+Na primeira ativação depois da volta ao nixpkgs, o home-manager copia uma vez
+os dados de `~/.var/app/<id>` para os caminhos nativos
+(`modules/home/desktop/flatpak-to-nix.nix`): os perfis do Firefox e do Brave,
+OBS, Inkscape, Kdenlive, Xournal++, Zoom, OnlyOffice, Pinta, FontForge e
+LocalSend. O que já existia no destino (a cópia de antes do Flatpak) fica ao
+lado, com o sufixo `.antes-do-nix`. Com o navegador aberto, o perfil dele
+fica para a ativação seguinte. `~/.var/app` não é apagado; apague-o (e o
+`/persist/var/lib/flatpak`) quando conferir os apps.
 
-Os originais ficam; apague-os quando conferir os apps. O Firefox começa com um
-perfil novo. O Brave e o Firefox podem importar do perfil do Chrome
-(`~/.config/google-chrome`), que não é apagado. No Bitwarden, a extensão do
-navegador precisa do app aberto para o desbloqueio integrado. O agente SSH
-passa a ser `~/.var/app/com.bitwarden.desktop/data/.bitwarden-ssh-agent.sock`;
-abra uma sessão nova depois do switch.
+O Bitwarden saiu: as senhas ficam no KeePassXC e as chaves SSH também (marque
+cada chave para o agente SSH na entrada do KeePassXC). O agente passa a ser o
+`ssh-agent` do usuário (`$XDG_RUNTIME_DIR/ssh-agent`); abra uma sessão nova
+depois do switch.
 
 ## Secure Boot
 
@@ -282,14 +282,14 @@ clone usado na instalação).
 
 O `just switch` roda o `nixos-rebuild --elevate run0`: o flake (incluindo o input
 `git+ssh` do `nix-secrets`) é avaliado pelo próprio usuário, que alcança o
-GitHub pelo agente SSH do Bitwarden (`SSH_AUTH_SOCK`) — nada precisa ser repassado ao root.
+GitHub pelo agente SSH (`SSH_AUTH_SOCK`) — nada precisa ser repassado ao root.
 
 A chave residente da YubiKey só é usada no ambiente live (`import-ssh-yubikey.sh`).
-No sistema instalado, guarde no Bitwarden (item do tipo **Chave SSH**) uma
-chave registrada no GitHub com acesso ao `nix-secrets` antes do primeiro
-`just switch`: o agente SSH do app (ligado em `my.bitwarden.enable`, ver
-`modules/home/security/bitwarden.nix`) a oferece ao `ssh`, e cada uso é
-autorizado no próprio Bitwarden até o cofre travar.
+No sistema instalado, guarde no KeePassXC (anexo da entrada, com "Adicionar
+ao agente SSH" marcado na aba Agente SSH) uma chave registrada no GitHub com
+acesso ao `nix-secrets` antes do primeiro `just switch`: ao abrir o cofre, o
+KeePassXC a põe no `ssh-agent` do usuário (`modules/home/security/keepassxc.nix`
+e `ssh.nix`), e ela sai de lá quando o cofre trava.
 
 ## Chaves no cofre
 
@@ -298,20 +298,20 @@ nome do projeto ali (`lbssousa-nixos`) não é o de um repositório: é o mesmo
 em todas as configurações NixOS (nix-config-noctalia, nix-config-omarchy, ...),
 que leem as mesmas entradas:
 
-**notas seguras** no Bitwarden (o arquivo `keys.txt` inteiro no corpo da
-nota) com títulos `secretspec/lbssousa-nixos/install/<CHAVE>`.
-
-Entradas gravadas antes com o nome antigo (`secretspec/nix-config-noctalia/…`)
-não são mais lidas: grave-as de novo com o `store-age-keys` (abaixo) e apague
-as notas antigas no Bitwarden.
+entradas do `~/Dropbox/KeePass/SecretSpec.kdbx`, um cofre KeePass só com os
+segredos do `secretspec.toml` e desbloqueado só por senha (o provedor `kdbx`
+do SecretSpec não aceita a YubiKey do cofre pessoal), em
+`secretspec/lbssousa-nixos/install/<CHAVE>`, com o arquivo `keys.txt` inteiro
+no campo Senha.
 
 Migração, uma vez, com o `nix-keys` desbloqueado ao lado deste repositório:
 
 ```bash
-nix develop -c just store-age-keys   # ou: --nix-keys-dir <dir> --email <e-mail>
+nix develop -c just store-age-keys   # ou: --nix-keys-dir <dir> --database <arquivo.kdbx>
 ```
 
-O script destrava o Bitwarden como o `install-from-vault.sh`,
+O script pede a senha do cofre como o `install-from-vault.sh` (e o cria, se
+ainda não existir),
 grava cada `AGE_KEY_*` declarada a partir do `nix-keys` (`sops/age/keys.txt`
 para o sistema, `sops/age/<login>/keys.txt` para os usuários), lê cada uma de
 volta e mostra a chave pública — confira com os recipients do `.sops.yaml`

@@ -28,15 +28,15 @@
       };
       browsers = {
         firefox = {
-          appId = "org.mozilla.firefox";
-          desktop = "org.mozilla.firefox.desktop";
-          command = "org.mozilla.firefox";
+          appId = "firefox";
+          desktop = "firefox.desktop";
+          command = "firefox";
           privateFlag = "--private-window";
         };
         brave = {
-          appId = "com.brave.Browser";
-          desktop = "com.brave.Browser.desktop";
-          command = "com.brave.Browser";
+          appId = "brave-browser";
+          desktop = "brave-browser.desktop";
+          command = "brave";
           privateFlag = "--incognito";
         };
       };

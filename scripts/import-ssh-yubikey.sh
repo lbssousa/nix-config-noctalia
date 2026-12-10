@@ -214,7 +214,7 @@ echo
 #   - ssh only probes default filenames (id_ed25519_sk, id_rsa, ...), never
 #     the *_rk* residents, unless an IdentityFile points to them.
 #
-#   - Any SSH agent (gnome-keyring, Bitwarden, etc.) that has these keys
+#   - Any SSH agent (gnome-keyring, KeePassXC, etc.) that has these keys
 #     loaded returns "agent refused operation" when asked to sign them
 #     (ED25519-SK must contact the FIDO device directly via the sshsk path).
 #     Bypassing the agent with IdentityAgent none + IdentitiesOnly yes makes

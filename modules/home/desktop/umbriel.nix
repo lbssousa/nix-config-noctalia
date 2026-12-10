@@ -156,7 +156,7 @@
           "Mod+Shift+F" = once "spawn ${config.my.fileManagerApp.command}";
           "Mod+Shift+N" = once "spawn ${cfg.terminal} -e nvim";
           "Mod+Shift+D" = once "spawn ${cfg.terminal} -e lazydocker";
-          "Mod+Shift+Slash" = once "spawn com.bitwarden.desktop";
+          "Mod+Shift+Slash" = once "spawn keepassxc";
           "Mod+Shift+T" = once "spawn ${cfg.terminal} -e btop";
           "Mod+Shift+Q" = calculator;
           "XF86Calculator" = calculator;

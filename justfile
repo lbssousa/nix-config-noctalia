@@ -27,7 +27,7 @@ u2f_keys := ".config/Yubico/u2f_keys"
 u2f_legacy_authfile := "/persist/etc/u2f-mappings"
 
 # The flake (including the git+ssh nix-secrets input) is evaluated by the
-# calling user, who reaches github.com through the Bitwarden SSH agent
+# calling user, who reaches github.com through the SSH agent
 # (SSH_AUTH_SOCK). Only the activation is elevated (nixos-rebuild --elevate run0).
 [private]
 _rebuild action host='' *args:
@@ -286,13 +286,13 @@ validate:
 
 # Run inside `nix develop`.
 # Copies the age keys from an unlocked nix-keys clone to the installation vault
-# (secretspec "install"): Bitwarden.
+# (secretspec "install"): the KeePassXC database.
 [group("secrets")]
 store-age-keys *args:
   bash "{{flake_root}}/scripts/store-age-keys.sh" {{args}}
 
 # CI secrets of lbssousa/noctalia-nix (CACHIX_AUTH_TOKEN, FORKS_TOKEN) from
-# Bitwarden via secretspec; a token missing from the vault is asked once.
+# the KeePassXC database; a token missing from the vault is asked once.
 [group("secrets")]
 noctalia-nix-secrets *args:
   bash "{{flake_root}}/scripts/noctalia-nix-secrets.sh" {{args}}

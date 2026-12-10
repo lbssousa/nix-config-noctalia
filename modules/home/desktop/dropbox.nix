@@ -1,15 +1,14 @@
-# Dropbox (Flatpak com.dropbox.Client; cliente gráfico, ícone na bandeja)
-# junto com a sessão, para cada usuário com my.dropbox.enable. O Flatpak é
-# instalado no sistema quando algum usuário o liga (nixos/desktop/apps.nix).
-# Ele enxerga o home inteiro, então ~/.dropbox e ~/Dropbox ficam onde já
-# estavam. Se o "Iniciar o Dropbox com o sistema" do app também estiver
-# ligado, a segunda instância só vê que já há uma rodando e sai.
+# Dropbox (nixpkgs; cliente gráfico, ícone na bandeja) junto com a sessão,
+# para cada usuário com my.dropbox.enable. Sincroniza, entre outras coisas, o
+# cofre do KeePassXC (home/security/keepassxc.nix). ~/.dropbox e ~/Dropbox
+# ficam onde já estavam. O cliente se atualiza sozinho em ~/.dropbox-dist; o
+# pacote só o inicia.
 {
   flake.modules.homeManager.dropbox =
     {
       config,
       lib,
-      osConfig,
+      pkgs,
       ...
     }:
     {
@@ -23,7 +22,7 @@
             PartOf = [ "graphical-session.target" ];
           };
           Service = {
-            ExecStart = "${lib.getExe' osConfig.services.flatpak.package "flatpak"} run com.dropbox.Client";
+            ExecStart = lib.getExe pkgs.dropbox;
             Restart = "on-failure";
             KillMode = "control-group";
           };

@@ -39,7 +39,6 @@ import argparse
 import copy
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import uuid
@@ -91,22 +90,18 @@ def log(msg):
 
 
 def brave_running():
-    """Instância do Flatpak do Brave deste usuário em execução.
+    """Se o Brave está com o perfil aberto.
 
-    O lock do perfil não serve: o pid é o do namespace do sandbox. Na dúvida
-    (falha ao consultar), trata como aberto para não corromper as prefs.
+    O symlink SingletonLock do diretório de dados aponta para
+    "<host>-<pid>" enquanto o Brave roda; um lock de um processo que já não
+    existe (queda) não conta.
     """
     try:
-        out = subprocess.run(
-            [CONFIG["flatpak"], "ps", "--columns=application"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=15,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return True
-    return CONFIG["appId"] in out.split()
+        target = os.readlink(os.path.join(CONFIG["profileDir"], "SingletonLock"))
+    except OSError:
+        return False
+    pid = target.rpartition("-")[2]
+    return pid.isdigit() and os.path.exists(f"/proc/{pid}")
 
 
 def read_json(path):
