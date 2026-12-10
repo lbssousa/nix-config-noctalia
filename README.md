@@ -145,6 +145,18 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   compilado localmente. Os pacotes ficam em `~/.local/share/cpak`, no `/home`.
   O estado de sistema (sessões e ledger de integridade) fica em
   `/var/lib/cpak`, no subvolume `@cpak`, porque o `/` é efêmero.
+- **Game Vibes** do Omarchy 4.6.1 (MIT, pacote `game-vibes`): jogos em
+  three.js e o Studio, um servidor local aberto como web app no Brave Origin,
+  para criar e mudar jogos em `~/Games/vibes` com o Claude Code e os outros
+  agentes. O nixarchy só o traz dentro do Omarchy inteiro, por isso este pacote
+  separado.
+  - Substitui o que o Omarchy fornecia: as cores saem da paleta ativa da
+    Noctalia (template de usuário, com troca ao vivo) e o ícone também.
+  - Comandos: `omarchy-games-vibes-launch`, `-copy`, `-install <url-git>` e
+    `-update`.
+  - Fica de fora o que depende do Hyprland ou do Omarchy: o botão de tela cheia
+    do Studio (o F11 funciona), os modelos locais (`omarchy-models`) e o
+    `omarchy agent look page` da skill.
 - Do Omarchy 4.5: TCP BBR com fq e o escalonador kyber nos discos
   (`modules/nixos/core/kernel-tuning.nix`).
 - Agentes de IA para todos: Claude Code, OpenCode e Antigravity CLI (Antigravity IDE no perfil de abutre).

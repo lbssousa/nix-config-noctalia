@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Substituto do omarchy-theme-color para o Game Vibes fora do Omarchy: lê as
+# cores que o template de usuário "game-vibes" da Noctalia grava (chave=valor,
+# home/desktop/game-vibes.nix) e responde como o original:
+#   --all              chave<TAB>valor de todas
+#   <chave> [reserva]  um valor
+# O modo (claro/escuro) vem do brilho do fundo, como no Omarchy. Sem o
+# arquivo, não imprime nada: o Studio e os jogos usam o Tokyo Night.
+
+colors="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/game-vibes-colors"
+[[ ${1-} == --file ]] && shift 2
+
+declare -A c=()
+if [[ -r $colors ]]; then
+  while IFS='=' read -r key value; do
+    [[ $key =~ ^[a-z_]+$ && $value =~ ^#[0-9A-Fa-f]{6}$ ]] && c[$key]=$value
+  done <"$colors"
+fi
+
+if [[ ${c[background]-} ]]; then
+  bg=${c[background]#\#}
+  (( 16#${bg:0:2} + 16#${bg:2:2} + 16#${bg:4:2} > 382 )) && c[mode]=light || c[mode]=dark
+  c[theme_type]=${c[mode]}
+fi
+
+case ${1-} in
+--all | --raw)
+  for key in "${!c[@]}"; do printf '%s\t%s\n' "$key" "${c[$key]}"; done | sort
+  ;;
+"")
+  echo "Usage: omarchy-theme-color (--all | <key> [fallback])" >&2
+  exit 1
+  ;;
+*)
+  value=${c[$1]-}
+  [[ $value || -z ${2-} ]] || value=${c[$2]-}
+  [[ $value ]] && printf '%s\n' "$value"
+  ;;
+esac
