@@ -210,8 +210,9 @@ Migração de um host cadastrado só com 0+2+7:
 
 Por usuário, com `my.sshTpm.enable = true` no `home` dele
 (`modules/home/security/ssh-tpm.nix`). O `ssh-tpm-agent` vira o agente SSH
-(`SSH_AUTH_SOCK`), por isso a opção não convive com `my.bitwarden.enable`. O
-usuário entra no grupo `tss`; faça login de novo depois do switch.
+(`SSH_AUTH_SOCK`) e repassa ao `ssh-agent` a busca das outras chaves, então
+as do KeePassXC continuam valendo. O usuário entra no grupo `tss`; faça login
+de novo depois do switch.
 
 ```bash
 ssh-tpm-keygen -C "$USER@$(hostname)"   # cria ~/.ssh/id_ecdsa.tpm e .pub (-N: com senha)

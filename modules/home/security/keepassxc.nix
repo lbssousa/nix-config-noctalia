@@ -9,7 +9,9 @@
 #    manifestos (Browser.UpdateBinaryPath = false), que apontariam para um
 #    caminho do /nix/store que o GC apaga.
 #  - Agente SSH: as chaves do cofre marcadas para o agente entram no ssh-agent
-#    do usuário (home/security/ssh.nix) quando o cofre é aberto.
+#    do usuário (home/security/ssh.nix) quando o cofre é aberto. O socket é
+#    fixo (AuthSockOverride), não o SSH_AUTH_SOCK: com my.sshTpm.enable, este
+#    é o do ssh-tpm-agent, que só consulta o ssh-agent (home/security/ssh-tpm.nix).
 #  - Secret Service: continua sendo o oo7 (nixos/desktop/secret-service.nix);
 #    a integração do KeePassXC fica desligada.
 #  - Bandeja: inicia com a sessão, minimizado na bandeja.
@@ -21,7 +23,12 @@
 # como o usuário deixou na interface.
 {
   flake.modules.homeManager.keepassxc =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       package = pkgs.keepassxc;
       manifest = "org.keepassxc.keepassxc_browser.json";
@@ -31,7 +38,11 @@
           Enabled = true;
           UpdateBinaryPath = false;
         };
-        SSHAgent.Enabled = true;
+        SSHAgent = {
+          Enabled = true;
+          # $XDG_RUNTIME_DIR é expandido ao gravar (applySettings).
+          AuthSockOverride = "$XDG_RUNTIME_DIR/${config.services.ssh-agent.socket}";
+        };
         FdoSecrets.Enabled = false;
         GUI = {
           ShowTrayIcon = true;
@@ -53,12 +64,16 @@
         ini = configparser.RawConfigParser(strict=False)
         ini.optionxform = str
         ini.read(path, encoding="utf-8")
+        # Sem sessão (ex.: primeira ativação de uma conta homed), o padrão.
+        os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
         for section, keys in json.loads(sys.argv[1]).items():
             if not ini.has_section(section):
                 ini.add_section(section)
             for key, value in keys.items():
                 if isinstance(value, bool):
                     value = "true" if value else "false"
+                elif isinstance(value, str):
+                    value = os.path.expandvars(value)
                 ini.set(section, key, str(value))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".nix-tmp"
