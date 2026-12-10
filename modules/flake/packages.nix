@@ -19,6 +19,7 @@ let
       yubikey-gpg-import = call ../packages/_yubikey-gpg-import/package.nix;
       superwhisper = call ../packages/_superwhisper/package.nix;
       dynamic-wallpapers = call ../packages/_dynamic-wallpapers/package.nix;
+      game-vibes = call ../packages/_game-vibes/package.nix;
 
       # Senha expirada (pam_acct_mgmt: NEW_AUTHTOK_REQD) no login gráfico.
       # O greetd 0.10.3 só falhava; o patch chama pam_chauthtok na mesma
@@ -179,6 +180,7 @@ in
         "yubikey-gpg-import"
         "superwhisper"
         "dynamic-wallpapers"
+        "game-vibes"
         "greetd"
         "noctalia"
         "pinentry-noctalia"
