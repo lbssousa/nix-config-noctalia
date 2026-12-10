@@ -206,6 +206,22 @@ Migração de um host cadastrado só com 0+2+7:
 3. `sudo bash /etc/nixos/scripts/enroll-tpm2.sh --wipe` (pede a senha do LUKS).
 4. Reinicie e confira que o disco abre sozinho.
 
+## Chaves SSH no TPM
+
+Por usuário, com `my.sshTpm.enable = true` no `home` dele
+(`modules/home/security/ssh-tpm.nix`). O `ssh-tpm-agent` vira o agente SSH
+(`SSH_AUTH_SOCK`), por isso a opção não convive com `my.bitwarden.enable`. O
+usuário entra no grupo `tss`; faça login de novo depois do switch.
+
+```bash
+ssh-tpm-keygen -C "$USER@$(hostname)"   # cria ~/.ssh/id_ecdsa.tpm e .pub (-N: com senha)
+ssh-tpm-add ~/.ssh/id_ecdsa.tpm         # carrega sem reiniciar o agente
+ssh-add -l                              # confere
+```
+
+A chave privada nunca sai do TPM: não vai para outra máquina e se perde com
+um "Clear TPM" no firmware. Mantenha outra chave cadastrada nos servidores.
+
 ## Leitor de digital (barbudus)
 
 ```bash
