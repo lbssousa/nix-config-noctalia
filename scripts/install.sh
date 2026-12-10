@@ -11,7 +11,7 @@
 #   3b. Activates the disk swap in the live environment (prevents OOM during install)
 #   4.  Creates modules/users/<user>.nix from modules/users/_template.nix.in
 #   5.  Adds the new files to the git index (git add)
-#   6a. Creates the sbctl Secure Boot keys (all hosts use Secure Boot)
+#   6a. (Secure Boot keys: generated on the first boot by lanzaboote)
 #   6b. Copies the sops-nix system age key to /persist
 #   7.  Commits the generated files, clones the configuration to the host's
 #       my.flakeDir (owned by an administrator) and installs NixOS
@@ -382,7 +382,7 @@ This script automates the steps described in INSTALLATION.md:
   3b. Activates the disk swap in the live environment (prevents OOM during install)
   4.  Creates modules/users/<user>.nix from modules/users/_template.nix.in
   5.  Adds the new files to the git index (git add)
-  6a. Creates the sbctl Secure Boot keys (all hosts use Secure Boot)
+  6a. (Secure Boot keys: generated on the first boot by lanzaboote)
   6b. Copies the sops-nix system age key to /persist
   7.  Commits the generated files, clones the configuration to the host's
       my.flakeDir (owned by an administrator) and installs NixOS
@@ -965,57 +965,22 @@ git add "$CFG_FILE" "$HW_FILE"
 success "Host files registered in the git index."
 
 # ---------------------------------------------------------------------------
-# 6a. Create Secure Boot keys (every host uses Secure Boot via lanzaboote)
+# 6a. Secure Boot keys: nothing to do here
 # ---------------------------------------------------------------------------
+# lanzaboote provisions Secure Boot by itself (autoGenerateKeys +
+# autoEnrollKeys, see modules/nixos/security/secureboot.nix): nixos-install
+# writes unsigned boot files, the first boot creates the keys in
+# /persist/etc/secureboot and stages them on the ESP, and systemd-boot enrolls
+# them on the second boot if the firmware is in Setup Mode. The keys are thus
+# born on the installed system, never in the live environment.
 
 echo
-info "==> Step 6a: Check Secure Boot support (lanzaboote)"
-
-if true; then
-  # boot.lanzaboote.pkiBundle points straight at /persist/etc/secureboot
-  # (see modules/nixos/security/secureboot.nix), so the keys need to exist
-  # there BEFORE nixos-install for lanzaboote to sign systemd-boot and the
-  # stubs. sbctl itself looks in /var/lib/sbctl, a symlink to the same
-  # directory created by systemd.tmpfiles.rules on every boot (tmpfs root).
-  _SECUREBOOT_DIR="/mnt/persist/etc/secureboot"
-
-  info "Host '$HOST' uses Secure Boot via lanzaboote. Keys at: /persist/etc/secureboot"
-
-  if [ -f "${_SECUREBOOT_DIR}/GUID" ]; then
-    info "Secure Boot keys already exist at ${_SECUREBOOT_DIR}."
-  else
-    info "Creating PKI keys for Secure Boot at ${_SECUREBOOT_DIR}..."
-    info "(Required for lanzaboote to sign the bootloader during nixos-install)"
-    # Why --disable-landlock is needed:
-    #   sbctl activates the Landlock sandbox (a Linux LSM) before processing
-    #   the --export and --database-path flags. Landlock is configured based
-    #   on the default path /var/lib/sbctl, blocking access to any other
-    #   path — even for root (it's a process restriction, not a user one).
-    #   Without --disable-landlock, any access to ${_SECUREBOOT_DIR} results
-    #   in EACCES, which sbctl reports as "sbctl requires root to run: open ...".
-    #
-    # Why --export and --database-path are separate:
-    #   --database-path sets only the path of the GUID FILE (not the directory).
-    #   --export sets the keys directory (keydir).
-    #   Together they create the structure sbctl expects at /var/lib/sbctl
-    #   (via the symlink created by the host's systemd.tmpfiles.rules):
-    #     ${_SECUREBOOT_DIR}/GUID
-    #     ${_SECUREBOOT_DIR}/keys/PK/{PK.key,PK.pem}
-    #     ${_SECUREBOOT_DIR}/keys/KEK/{KEK.key,KEK.pem}
-    #     ${_SECUREBOOT_DIR}/keys/db/{db.key,db.pem}
-    mkdir -p "${_SECUREBOOT_DIR}"
-    nix run \
-      --option extra-substituters "$NIX_COMMUNITY_SUBSTITUTER" \
-      --option extra-trusted-public-keys "$NIX_COMMUNITY_KEY" \
-      nixpkgs#sbctl -- --disable-landlock create-keys \
-      --export "${_SECUREBOOT_DIR}/keys" \
-      --database-path "${_SECUREBOOT_DIR}/GUID"
-    success "Secure Boot keys created at ${_SECUREBOOT_DIR}."
-    warn "The keys still need to be enrolled in the firmware after the first boot."
-    warn "See INSTALLATION.md → 'Secure Boot Configuration' for the next steps."
-  fi
+info "==> Step 6a: Secure Boot (lanzaboote, automatic provisioning)"
+if [ -d "/mnt/persist/etc/secureboot/keys" ]; then
+  info "Secure Boot keys already exist at /persist/etc/secureboot: lanzaboote signs with them."
 else
-  info "Host '$HOST' does not use Secure Boot. Skipping key creation."
+  info "Secure Boot keys will be created on the first boot and enrolled on the second."
+  info "Put the firmware in Setup Mode (factory keys cleared) before rebooting."
 fi
 
 # ---------------------------------------------------------------------------
@@ -1418,8 +1383,9 @@ if [[ "$_install_commit" == "true" ]]; then
   echo -e "    • Push the install commit (host/user files) from the configuration"
   echo -e "      (as $FLAKE_OWNER): ${CYAN}git -C /etc/nixos push${RESET}"
 fi
-echo -e "    • Enroll the Secure Boot keys (firmware in Setup Mode): ${CYAN}sudo scripts/setup-secureboot.sh${RESET}"
-echo -e "      (see ${BOLD}INSTALLATION.md${RESET} → 'Secure Boot')"
+echo -e "    • Secure Boot: with the firmware in Setup Mode, the first boot creates the keys;"
+echo -e "      reboot once more so systemd-boot enrolls them, then enable Secure Boot in the"
+echo -e "      firmware if it did not turn on by itself (see ${BOLD}INSTALLATION.md${RESET} → 'Secure Boot')"
 echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}sudo scripts/enroll-tpm2.sh${RESET}"
 if [[ "$OPT_AGE_KEYS_FROM_VAULT" == "true" ]]; then
   echo -e "    • Personal age keys already installed from the vault (step 7b)."

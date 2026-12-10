@@ -86,7 +86,8 @@ Depois da confirmação, o script:
    @containers @snapshots`); `/` é tmpfs;
 4. cria `modules/users/<usuario>.nix` para usuários novos (a partir de
    `modules/users/_template.nix.in`) — o nome completo vem do `nix-secrets`;
-5. cria as chaves do Secure Boot em `/persist/etc/secureboot` (sbctl);
+5. não cria chaves do Secure Boot: o lanzaboote as gera no primeiro boot
+   (ver [Secure Boot](#secure-boot));
 6. copia a chave age do host para `/persist/etc/sops/age/keys.txt`;
 7. faz commit dos arquivos gerados (host e usuários), clona a configuração no
    `my.flakeDir` do host (padrão `/persist/etc/nixos`; em `barbudus` e
@@ -148,13 +149,32 @@ e chaves próprias (sbctl, em `/persist/etc/secureboot`). Não há shim/MOK: as
 chaves do projeto substituem as de fábrica no firmware. O menu do systemd-boot
 fica escondido (`timeout = 0`); segure Espaço durante o boot para vê-lo.
 
-1. No firmware, apague as chaves (Setup Mode) e mantenha o Secure Boot desligado.
-2. Inicie o sistema e rode:
-   ```bash
-   sudo bash /etc/nixos/scripts/setup-secureboot.sh   # verifica, assina e cadastra as chaves
-   just boot                                           # regrava os binários assinados
-   ```
-3. Ligue o Secure Boot no firmware e reinicie; confira com `sudo sbctl status`.
+O provisionamento é automático (`autoGenerateKeys` + `autoEnrollKeys` do
+lanzaboote, em `modules/nixos/security/secureboot.nix`):
+
+1. Antes de instalar, apague as chaves no firmware (Setup Mode) e mantenha o
+   Secure Boot desligado. Em placas MSI e outras, desligue também a
+   restauração das chaves de fábrica, senão elas voltam sozinhas.
+2. Primeiro boot (sem assinatura): os serviços `generate-sb-keys` e
+   `prepare-sb-auto-enroll` criam as chaves em `/persist/etc/secureboot`,
+   copiam PK/KEK/db para `/boot/loader/keys/auto` e assinam o systemd-boot e
+   os stubs. Confira com `systemctl status generate-sb-keys prepare-sb-auto-enroll`.
+3. Reinicie: o systemd-boot cadastra as chaves (com as da Microsoft) antes de
+   iniciar o sistema. Se o firmware não ligar o Secure Boot sozinho, ligue-o e
+   reinicie; confira com `sudo sbctl status`.
+
+O primeiro boot é confiado sem verificação (*trust on first use*). Se o
+firmware recusar o cadastro feito pelo systemd-boot (alguns travam as
+variáveis EFI), cadastre pelo sbctl, ainda em Setup Mode:
+
+```bash
+sudo bash /etc/nixos/scripts/setup-secureboot.sh   # verifica, assina e cadastra as chaves
+just boot                                           # regrava os binários assinados
+```
+
+Nos hosts instalados antes do provisionamento automático, as chaves já
+existem e já estão no firmware: os serviços só deixam os `.auth` no ESP uma
+vez, e o systemd-boot não mexe no firmware fora do Setup Mode.
 
 ### Migração do Limine (hosts instalados antes do lanzaboote)
 

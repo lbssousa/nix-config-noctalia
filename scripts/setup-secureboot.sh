@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # setup-secureboot.sh — Configure Secure Boot and sign kernel modules (NVIDIA)
 #
+# Fallback only: lanzaboote now provisions Secure Boot by itself
+# (autoGenerateKeys + autoEnrollKeys in modules/nixos/security/secureboot.nix):
+# the first boot creates the keys and systemd-boot enrolls them on the next.
+# Use this script when the firmware refuses systemd-boot's enrollment.
+#
 # This script performs the post-installation steps needed for Secure Boot
 # to work with systemd-boot + lanzaboote:
 #
