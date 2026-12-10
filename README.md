@@ -108,6 +108,13 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
     com todos os conjuntos de lá). São ~1,6 GB, compilados localmente e fora do
     Cachix, porque os repositórios não têm licença. `my.wallpapers.dynamicSets`
     escolhe só alguns.
+- **Paletas do Omarchy**: os 14 temas do Omarchy 4.6 que a Noctalia não tem
+  (nem embutidos nem na comunidade), como `Omarchy <Nome>` entre as paletas
+  personalizadas: Anduril Bluechip, Ethereal, Hackerman, Jade Horse, Last
+  Horizon, Lumon, Lupine, Matte Black, Retro-82, Ristretto, Solitude,
+  Starship, Vantablack e White. Ficam em `assets/palettes` e são regeneradas
+  com `scripts/import-omarchy-palettes.py`, num sistema com Omarchy. Cada uma
+  tem um modo só, o do tema original.
 - **Templates de tema** da Noctalia recolorem ghostty, kitty, foot, GTK, Qt,
   btop e Umbriel conforme a paleta ativa. Os aplicativos de terminal (alacritty,
   foot, ghostty, kitty e wezterm) usam sempre a variante escura.

@@ -74,8 +74,20 @@
         ${cursorModeSync} || true
         exec ${dynamicWallpaperExe}
       '';
+      omarchyPalettes = ../../../assets/palettes;
     in
     {
+      # Paletas dos temas do Omarchy que a Noctalia ainda não tem (nem
+      # embutidas nem na comunidade), como "Omarchy <Nome>" em
+      # ~/.config/noctalia/palettes: aparecem entre as personalizadas. Geradas
+      # por scripts/import-omarchy-palettes.py. Arquivos soltos, não a pasta,
+      # que continua aberta às paletas criadas pela própria Noctalia.
+      # (A pasta vai inteira para o store: nomes com espaço não podem ser
+      # caminhos do store sozinhos.)
+      xdg.configFile = lib.mapAttrs' (
+        name: _: lib.nameValuePair "noctalia/palettes/${name}" { source = "${omarchyPalettes}/${name}"; }
+      ) (builtins.readDir omarchyPalettes);
+
       # A cada 5 minutos: os horários dos dinâmicos e a virada do mês do
       # bluefin. Sem conjunto dinâmico ativo, não muda nada.
       systemd.user.services.noctalia-dynamic-wallpaper = {
