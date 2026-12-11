@@ -677,6 +677,13 @@ test-greetd:
 test-homed:
   cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.homed-password"
 
+# NixOS VM test: first login of a systemd-homed account created with a
+# provisional password and --password-change-now (modules/flake/tests.nix).
+# Needs KVM.
+[group("verification")]
+test-homed-first-login:
+  cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.homed-first-login"
+
 # Boots a host's desktop in a throwaway VM (modules/nixos/core/vm.nix). The disk
 # image (<host>.qcow2) stays in `dir` between runs; delete it to start over.
 [group("verification")]

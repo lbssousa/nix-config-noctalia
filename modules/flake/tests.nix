@@ -24,6 +24,22 @@
 # O último (alice) define a senha e abre a sessão. Sem o patch do greetd, o
 # primeiro post_auth_message_response já volta
 # "pam_acct_mgmt: NEW_AUTHTOK_REQD".
+#
+# homed-first-login: protótipo do primeiro login de uma conta homed que nasce
+# com uma senha provisória e `--password-change-now=yes` (o homed não aceita
+# senha vazia: a imagem LUKS precisa de uma, e o pam_systemd_home trata a
+# resposta vazia como desistência). Um greeter de teste, como o do
+# greetd-expired-password, responde cada prompt pelo texto (provisória,
+# nova, confirmação) e grava a conversa. Cenários, um usuário cada:
+#   - dora: provisória errada → não entra, a troca continua pendente;
+#   - erin: confirmação diferente → pam_chauthtok falha, nada muda;
+#   - fred: troca a senha e abre a sessão; a nova entra, a provisória não.
+# A provisória é pedida duas vezes: no login e de novo depois da nova senha.
+# A libpam apaga a senha do login ao fim do pam_authenticate, o
+# pam_systemd_home chama o ChangePasswordHome sem a senha antiga, o homed
+# recusa e o módulo pede "Password: " outra vez. Na confirmação diferente, o
+# erro final é o do pam_unix ("required", secret-service.nix), que não
+# conhece a conta: USER_UNKNOWN.
 { config, ... }:
 {
   perSystem =
@@ -33,6 +49,87 @@
       newPassword = "S3nha-Nova!";
       homedPassword = "S3nha-do-homed";
       homedBobPassword = "S3nha-do-bob";
+      provisionalPassword = "Provisoria-123";
+
+      # Responde pelo texto do prompt; MAX_PROMPTS evita laço com o
+      # pam_systemd_home pedindo a senha de novo a cada recusa.
+      firstLoginGreeter =
+        pkgs.writers.writePython3 "greetd-first-login-greeter" { flakeIgnore = [ "E501" ]; }
+          ''
+            import json
+            import os
+            import socket
+            import struct
+            import time
+
+            LOG = "/tmp/greeter.log"
+            DONE = "/tmp/greeter.done"
+            GO = "/tmp/greeter.go"
+            MAX_PROMPTS = 8
+            # usuário, senha provisória digitada, [nova, confirmação]
+            SCENARIOS = [
+                ("dora", "errada", ["${newPassword}", "${newPassword}"]),
+                ("erin", "${provisionalPassword}", ["${newPassword}", "Outra-Senha!"]),
+                ("fred", "${provisionalPassword}", ["${newPassword}", "${newPassword}"]),
+            ]
+
+            if os.path.exists(DONE):
+                while True:
+                    time.sleep(3600)
+            while not os.path.exists(GO):
+                time.sleep(0.2)
+
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.connect(os.environ["GREETD_SOCK"])
+            log = open(LOG, "w")
+
+
+            def recv_exact(n):
+                buf = b""
+                while len(buf) < n:
+                    chunk = sock.recv(n - len(buf))
+                    if not chunk:
+                        raise EOFError("greetd closed the connection")
+                    buf += chunk
+                return buf
+
+
+            def request(msg):
+                data = json.dumps(msg).encode()
+                sock.sendall(struct.pack("=I", len(data)) + data)
+                (size,) = struct.unpack("=I", recv_exact(4))
+                reply = json.loads(recv_exact(size))
+                log.write(json.dumps(reply) + "\n")
+                log.flush()
+                return reply
+
+
+            for user, provisional, new in SCENARIOS:
+                log.write(f"SCENARIO {user}\n")
+                new = list(new)
+                prompts = 0
+                reply = request({"type": "create_session", "username": user})
+                while reply["type"] == "auth_message" and prompts < MAX_PROMPTS:
+                    if reply["auth_message_type"] in ("secret", "visible"):
+                        prompts += 1
+                        text = reply["auth_message"].lower()
+                        response = (new.pop(0) if new else "") if "new password" in text else provisional
+                        log.write(f"ANSWER {'new' if 'new password' in text else 'provisional'}\n")
+                        reply = request({"type": "post_auth_message_response",
+                                         "response": response})
+                    else:
+                        reply = request({"type": "post_auth_message_response"})
+                if reply["type"] == "success":
+                    reply = request({"type": "start_session", "cmd": ["true"],
+                                     "env": []})
+                    log.write(f"RESULT {user} {reply['type']}\n")
+                    break
+                desc = reply.get("description", reply["type"])
+                log.write(f"RESULT {user} error {desc}\n")
+                request({"type": "cancel_session"})
+            log.close()
+            open(DONE, "w").close()
+          '';
 
       testGreeter = pkgs.writers.writePython3 "greetd-test-greeter" { flakeIgnore = [ "E501" ]; } ''
         import json
@@ -279,6 +376,88 @@
               machine.succeed("echo ${homedBobPassword} | pamtester login bob authenticate")
               machine.succeed("echo ${homedBobPassword} | pamtester noctalia-lock bob authenticate")
               machine.fail("echo errada | pamtester noctalia-lock bob authenticate")
+        '';
+      };
+
+      legacyPackages.tests.homed-first-login = pkgs.testers.runNixOSTest {
+        name = "homed-first-login";
+
+        nodes.machine =
+          { pkgs, ... }:
+          {
+            # O módulo homed só liga o serviço com contas em my.homedUsers, e
+            # aí o homed-firstboot pediria a senha no tty1: aqui as contas
+            # nascem pelo homectl no testScript, com a senha provisória.
+            imports = with config.flake.modules.nixos; [
+              homed
+              yubikey
+              pam-policy
+              first-login
+              secret-service
+            ];
+            my.homedUsers = { };
+            services.homed.enable = true;
+
+            virtualisation = {
+              diskSize = 4096;
+              memorySize = 2048;
+            };
+
+            environment.systemPackages = [
+              pkgs.jq
+              pkgs.pamtester
+            ];
+
+            services.greetd = {
+              enable = true;
+              package = patched.greetd;
+              settings.default_session.command = "${firstLoginGreeter}";
+            };
+          };
+
+        testScript = ''
+          import json
+
+          machine.wait_for_unit("systemd-homed.service")
+          machine.wait_for_unit("greetd.service")
+
+          def record(user):
+              return json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
+
+          with subtest("contas homed com senha provisória e troca obrigatória"):
+              for uid, user in enumerate(["dora", "erin", "fred"], start=1100):
+                  machine.succeed(
+                      f"NEWPASSWORD=${provisionalPassword} homectl create {user} --uid={uid} "
+                      "--storage=luks --fs-type=btrfs --disk-size=400M "
+                      "--enforce-password-policy=no --password-change-now=yes"
+                  )
+                  assert record(user).get("passwordChangeNow") is True, record(user)
+
+          with subtest("primeiro login pelo greetd"):
+              machine.succeed("touch /tmp/greeter.go")
+              machine.wait_for_file("/tmp/greeter.done", timeout=300)
+              transcript = machine.succeed("cat /tmp/greeter.log")
+              print(transcript)
+
+          with subtest("provisória errada não entra"):
+              assert "RESULT dora error" in transcript, transcript
+              assert record("dora").get("passwordChangeNow") is True, record("dora")
+
+          with subtest("confirmação diferente não troca a senha"):
+              assert "RESULT erin error pam_chauthtok" in transcript, transcript
+              assert record("erin").get("passwordChangeNow") is True, record("erin")
+              machine.succeed("echo ${provisionalPassword} | pamtester login erin authenticate")
+
+          with subtest("troca a senha no primeiro login e abre a sessão"):
+              assert "RESULT fred success" in transcript, transcript
+              fred = transcript.split("SCENARIO fred")[1]
+              assert fred.count("ANSWER provisional") == 2, fred
+              assert fred.count("ANSWER new") == 2, fred
+              assert "Password change required." in fred, fred
+              assert not record("fred").get("passwordChangeNow"), record("fred")
+              machine.wait_until_succeeds("homectl inspect fred | grep -q 'State: inactive'", timeout=60)
+              machine.succeed("echo '${newPassword}' | pamtester login fred authenticate")
+              machine.fail("echo ${provisionalPassword} | pamtester login fred authenticate")
         '';
       };
 
