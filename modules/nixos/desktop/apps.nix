@@ -7,6 +7,17 @@
     { pkgs, ... }:
     {
       environment.systemPackages = with pkgs; [
+        # Só a ação de polkit do Quick Unlock do KeePassXC
+        # (org.keepassxc.KeePassXC.unlockDatabase): o polkitd só lê ações de
+        # /run/current-system/sw/share/polkit-1/actions, e o app vem do perfil
+        # de cada usuário. Sem ela, o desbloqueio rápido falha no
+        # CheckAuthorization. Mesmo pkgs.keepassxc do home-manager
+        # (useGlobalPkgs).
+        (runCommand "keepassxc-polkit-actions" { } ''
+          install -Dm644 -t $out/share/polkit-1/actions \
+            ${keepassxc}/share/polkit-1/actions/org.keepassxc.KeePassXC.policy
+        '')
+
         # PDF e vídeo
         papers
         mpv
