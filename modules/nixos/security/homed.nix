@@ -40,12 +40,14 @@
 # `just home switch`: o home-manager-sync, serviço de usuário, ativa no login
 # a geração do último nixos-rebuild quando ela difere do perfil ativo.
 #
-# Espaço em disco: o home LUKS nasce com initialDiskSize e o homed o encolhe
-# ao mínimo no logout e o devolve no login (auto-resize-mode shrink-and-grow,
-# padrão com btrfs). O espaço livre é redistribuído entre os homes abertos e o
-# disco por peso (my.users.<u>.diskWeight → --rebalance-weight), que o
-# homed-create aplica também às contas que já existem. Sem isso, o primeiro
-# home fica com 85% do disco.
+# Espaço em disco: cada home LUKS tem um tamanho fixo enquanto aberto
+# (my.users.<u>.diskSize) e o homed o encolhe ao mínimo no logout e o devolve
+# no login (auto-resize-mode shrink-and-grow, padrão com btrfs). Sem tamanho,
+# o homectl daria 85% do espaço livre ao home. A redistribuição automática
+# (--rebalance-weight) fica desligada: no systemd 262, ao abrir um home ela o
+# esticou até quase todo o espaço livre do disco, e o nix-daemon, sem espaço
+# no /nix, falhou. O homed-create aplica tamanho e redistribuição desligada
+# também às contas que já existem.
 #
 # A digital não destranca o home (o leitor só confirma, não fornece segredo):
 # para estas contas, a tela de bloqueio da Noctalia pula a digital e a etapa
@@ -139,7 +141,7 @@ in
           ask() { local p; printf '%s' "$1" >/dev/tty; read -rs p </dev/tty; echo >/dev/tty; printf '%s' "$p"; }
 
           provisional=$(jq -r '.provisional' <<<"$entry")
-          weight=$(field rebalanceWeight)
+          size=$(field diskSize)
 
           if homectl inspect "$user" >/dev/null 2>&1; then
             echo "A conta $user já existe no homed: só a preparação do home."
@@ -168,20 +170,30 @@ in
               --real-name="$(field realName)" \
               --member-of="$(jq -r '.groups | join(",")' <<<"$entry")" \
               --shell="$(field shell)" \
-              --disk-size="$(field initialDiskSize)" \
-              --rebalance-weight="$weight" \
+              --disk-size="$size" \
+              --rebalance-weight=off \
               "''${extra[@]}" "$@"
             created=true
           fi
 
-          # O peso da redistribuição do espaço livre, também nas contas que já
-          # existem (um `homectl resize` o desliga: 0). O homectl o grava na
-          # seção perMachine do registro.
-          current=$(homectl inspect --json=short "$user" |
-            jq -r '[.perMachine[]?.rebalanceWeight | select(. != null)] | last // 100')
-          if [[ $current != "$weight" ]]; then
-            echo "Peso de $user na redistribuição do disco: $weight."
-            homectl update "$user" --rebalance-weight="$weight"
+          # Tamanho fixo e sem redistribuição, também nas contas que já
+          # existem. O homectl grava os dois na seção perMachine do registro
+          # (peso 0 ou ausente: desligada); o tamanho só muda se diferir em
+          # mais de 1%.
+          perMachine() {
+            homectl inspect --json=short "$user" |
+              jq -r --arg f "$1" '[.perMachine[]?[$f] | select(. != null)] | last // empty'
+          }
+          weight=$(perMachine rebalanceWeight)
+          if [[ -n $weight && $weight != 0 ]]; then
+            echo "Desligando a redistribuição automática do disco de $user."
+            homectl update "$user" --rebalance-weight=off
+          fi
+          want=$(numfmt --from=iec "$size")
+          have=$(perMachine diskSize)
+          if [[ -z $have ]] || (( (have > want ? have - want : want - have) * 100 > want )); then
+            echo "Tamanho do home de $user: $size."
+            homectl resize "$user" "$size"
           fi
 
           # Abre o home pelo tempo da preparação e o tranca de novo, se não
@@ -279,19 +291,10 @@ in
                     pelo `just home switch`.
                   '';
                 };
-                rebalanceWeight = lib.mkOption {
-                  type = lib.types.ints.between 1 10000;
-                  default = 100;
-                  description = "Peso na redistribuição do espaço livre (homectl --rebalance-weight).";
-                };
-                initialDiskSize = lib.mkOption {
+                diskSize = lib.mkOption {
                   type = lib.types.str;
-                  default = "32G";
-                  description = ''
-                    Tamanho do home LUKS na criação; depois, a redistribuição
-                    do espaço livre o ajusta. Sem ele, o homed daria 85% do
-                    espaço livre a cada conta nova.
-                  '';
+                  default = "40G";
+                  description = "Tamanho fixo do home LUKS enquanto aberto (homectl --disk-size).";
                 };
                 createArgs = lib.mkOption {
                   type = lib.types.listOf lib.types.str;
@@ -309,7 +312,7 @@ in
           default = lib.mapAttrs (name: u: {
             inherit (u) uid;
             provisional = !u.sudo;
-            rebalanceWeight = u.diskWeight;
+            inherit (u) diskSize;
             groups = config.my.accountGroups.${name};
             realName = inputs.nix-secrets.${name}.fullName or name;
             homeManager = config.my.homeConfigurations.${name}.activationPackage or null;

@@ -70,14 +70,14 @@ in
                 próprio home) e exige standaloneHome.
               '';
             };
-            diskWeight = mkOption {
-              type = types.ints.between 1 10000;
-              default = 100;
+            diskSize = mkOption {
+              type = types.str;
+              default = "40G";
               description = ''
-                Peso da conta homed na redistribuição do espaço livre do disco
-                (homectl --rebalance-weight): entre os homes abertos, um peso
-                300 recebe o triplo do espaço livre de um peso 100. Fechado, o
-                home encolhe ao mínimo (auto-resize-mode shrink-and-grow).
+                Tamanho fixo do home LUKS da conta homed enquanto aberto
+                (homectl --disk-size, sufixos K/M/G/T de base 1024). Fechado,
+                o home encolhe ao mínimo (auto-resize-mode shrink-and-grow):
+                só ocupam o tamanho cheio os homes abertos ao mesmo tempo.
               '';
             };
             home = mkOption {

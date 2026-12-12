@@ -133,9 +133,11 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
   - Para criar à mão, ou refazer a preparação de uma conta existente: `just
     homed-create <usuário> [opções do homectl create]`. Para criar as que
     faltam sem reiniciar: `run0 homed-firstboot`.
-  - Disco: um home fechado encolhe ao mínimo, e os homes abertos dividem o
-    espaço livre por peso (`diskWeight` em `modules/users/<usuário>.nix`:
-    300 para o `abutre`, 100 para as demais).
+  - Disco: cada home tem um tamanho fixo enquanto aberto (`diskSize` em
+    `modules/users/<usuário>.nix`: 300G para o `abutre`, 40G para as
+    demais) e encolhe ao mínimo quando fechado. A redistribuição automática
+    do homed fica desligada: ao abrir um home, ela o esticava até quase todo
+    o espaço livre do disco.
 - O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
 - Contas locais (sem `homed`) começam sem senha, como no "definir senha no
   próximo login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro

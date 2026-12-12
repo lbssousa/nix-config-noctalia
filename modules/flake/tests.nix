@@ -14,7 +14,8 @@
 # provisional (fora do wheel), nasce no mesmo homed-firstboot com a senha
 # provisória, pedida uma vez, e sai com a troca obrigatória ligada e o seu
 # peso na redistribuição do disco; rodar o homed-create de novo devolve à
-# alice o peso que um `--rebalance-weight=off` tirou.
+# alice o tamanho fixo e a redistribuição desligada que um
+# `--rebalance-weight=` e um resize mudaram.
 #
 # greetd-expired-password: primeiro login de uma conta sem senha e expirada
 # (`chage -d 0`), como o "definir senha no próximo login" do GDM. Um greeter
@@ -273,7 +274,7 @@
                     "wheel"
                   ];
                   realName = "Alice Homed";
-                  initialDiskSize = "1G";
+                  diskSize = "1G";
                   createArgs = [ "--enforce-password-policy=no" ];
                   inherit homeManager;
                 };
@@ -282,8 +283,7 @@
                   groups = [ "users" ];
                   realName = "Carol Provisória";
                   provisional = true;
-                  rebalanceWeight = 50;
-                  initialDiskSize = "1G";
+                  diskSize = "768M";
                   inherit homeManager;
                 };
               };
@@ -321,18 +321,21 @@
               machine.send_chars("${provisionalPassword}\n")
               machine.wait_for_unit("homed-firstboot.service")
 
-              def weight(user):
+              def disk(user):
                   record = json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
-                  return [m["rebalanceWeight"] for m in record.get("perMachine", []) if "rebalanceWeight" in m]
+                  (m,) = [m for m in record.get("perMachine", []) if "diskSize" in m]
+                  # Peso 0 ou ausente: redistribuição desligada.
+                  return m["diskSize"], m.get("rebalanceWeight") or 0
 
-              assert weight("alice") == [100], weight("alice")
+              assert disk("alice") == (1024**3, 0), disk("alice")
               # Rodar de novo numa conta que existe só refaz a ativação e
-              # devolve o peso da redistribuição do disco.
-              machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=off")
-              assert weight("alice") != [100], weight("alice")
+              # devolve o tamanho fixo, sem redistribuição.
+              machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=100")
+              machine.succeed("PASSWORD=${homedPassword} homectl resize alice 1536M")
+              assert disk("alice") != (1024**3, 0), disk("alice")
               out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
               assert "já existe" in out, out
-              assert weight("alice") == [100], weight("alice")
+              assert disk("alice") == (1024**3, 0), disk("alice")
               machine.fail("homed-create ninguem")
               record = json.loads(machine.succeed("homectl inspect --json=short alice"))
               assert record["uid"] == 1000, record["uid"]
@@ -363,7 +366,7 @@
               carol = json.loads(machine.succeed("homectl inspect --json=short carol"))
               assert carol["uid"] == 1002, carol["uid"]
               assert carol.get("passwordChangeNow") is True, carol
-              assert weight("carol") == [50], weight("carol")
+              assert disk("carol") == (768 * 1024**2, 0), disk("carol")
               machine.succeed("homectl inspect carol | grep -q 'State: inactive'")
               machine.succeed("echo ${provisionalPassword} | pamtester login carol authenticate")
               machine.fail("echo ${homedPassword} | pamtester login carol authenticate")
