@@ -36,28 +36,78 @@
       #  - transparent (o padrão do Omarchy): o.transparent_window com
       #    "0.985 0.96" (ativa/inativa);
       #  - glassy: o mesmo, mais o fundo dos terminais a 0.65 (terminals.nix)
-      #    e sem o do btop (btop.nix), e o blur de default/hypr/glass.lua;
+      #    e sem o do btop (btop.nix), e o vidro de default/hypr/glass.lua
+      #    (glassShader abaixo);
       #  - opaque: nenhuma translucência.
       # A transição de foco é suave ([animation.windows_opacity], ligada por
       # padrão).
-      transparencyRules = lib.optionals (cfg.transparency != "opaque") [
-        {
+      transparencyRules =
+        lib.optionals (cfg.transparency != "opaque") [
+          {
+            match.app_id = transparentApps;
+            blur = true;
+            blur_optimized = false;
+            opacity = 0.985;
+          }
+          {
+            match.app_id = transparentApps;
+            match.is_focused = false;
+            opacity = 0.96;
+          }
+        ]
+        ++ lib.optional glassy {
           match.app_id = transparentApps;
-          blur = true;
-          blur_optimized = false;
-          opacity = 0.985;
+          backdrop_effect = "glass";
+        };
+
+      glassy = cfg.transparency == "glassy";
+
+      # Efeito de backdrop no lugar do blur nativo, que continua como reserva
+      # se o shader não compilar. umbriel_sample() devolve a cena ao vivo sem
+      # desfoque, então o shader desfoca por conta própria (espiral de ângulo
+      # áureo, 32 amostras com peso gaussiano) e aplica o glass.lua: brilho
+      # 0.75 e ruído fino; a saturação faz as vezes do vibrancy do Hyprland,
+      # que o Umbriel não tem, e um brilho suave no topo imita o reflexo do
+      # vidro. Um ajuste rápido vai no local.toml, com um preset de outro nome.
+      glassShader = pkgs.writeText "umbriel-glass.glsl" ''
+        const float RADIUS_PX = 14.0;
+        const float BRIGHTNESS = 0.75;
+        const float VIBRANCY = 1.25;
+        const float NOISE = 0.012;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
         }
-        {
-          match.app_id = transparentApps;
-          match.is_focused = false;
-          opacity = 0.96;
+
+        vec4 backdrop(vec2 uv) {
+          vec2 px = 1.0 / umbriel_size;
+          vec3 acc = umbriel_sample(uv).rgb;
+          float wsum = 1.0;
+          for (int i = 1; i <= 32; i++) {
+            float fi = float(i);
+            float r = sqrt(fi / 32.0) * RADIUS_PX;
+            float a = fi * 2.39996323;
+            vec2 off = vec2(cos(a), sin(a)) * r * px;
+            float w = exp(-(r * r) / (2.0 * (RADIUS_PX * 0.5) * (RADIUS_PX * 0.5)));
+            acc += umbriel_sample(clamp(uv + off, vec2(0.0), vec2(1.0))).rgb * w;
+            wsum += w;
+          }
+          vec3 c = acc / wsum;
+
+          float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = mix(vec3(luma), c, VIBRANCY);
+          c *= BRIGHTNESS;
+          c += vec3(0.06) * (1.0 - smoothstep(0.0, 0.35, uv.y));
+          c += (hash(uv * umbriel_size) - 0.5) * NOISE;
+
+          return vec4(clamp(c, 0.0, 1.0), 1.0);
         }
-      ];
+      '';
 
       # glass.lua: size 4, passes 2, contrast 1.0, brightness 0.75,
       # noise 0.01 (vibrancy não tem equivalente no Umbriel).
       blur =
-        if cfg.transparency == "glassy" then
+        if glassy then
           {
             radius = 4;
             passes = 2;
@@ -125,6 +175,13 @@
         };
 
         appearance = { inherit blur; };
+
+        effects.preset = lib.optionalAttrs glassy {
+          glass = {
+            kind = "backdrop";
+            shader = "${glassShader}";
+          };
+        };
 
         # Scratchpads nomeados: o comum (Mod+S) e o console Quake (Mod+'), que
         # desce do topo com o desktop escurecido e abre um shell na primeira vez.
