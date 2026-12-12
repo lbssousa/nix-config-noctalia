@@ -26,6 +26,11 @@ in
 
         services.thermald.enable = true;
 
+        # Greeter no painel de 14" 1920x1080 (~159 dpi): a escala automática
+        # dele seria ~1,66, e a lista com os 8 usuários não cabia na tela. O
+        # greeter não aceita escala abaixo de 1,0.
+        services.displayManager.noctalia-greeter.settings.output.scales = "eDP-1:1.25";
+
         # O teclado USB Redragon (0c45:5004) acorda o s2idle ~2 s depois de
         # suspender; acordar fica com a tampa, o botão de energia e o teclado
         # interno.
