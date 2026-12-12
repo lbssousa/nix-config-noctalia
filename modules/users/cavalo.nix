@@ -4,6 +4,11 @@
 {
   my.users.cavalo = {
     uid = 1004;
+    # Home cifrado pelo systemd-homed (security/homed.nix), criado com a senha
+    # provisória pelo homed-firstboot e trocada no primeiro login; o
+    # home-manager é atualizado a cada login (home-manager-sync).
+    standaloneHome = true;
+    homed = true;
     home = { };
   };
 }

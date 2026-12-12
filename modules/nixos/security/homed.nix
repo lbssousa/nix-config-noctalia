@@ -32,6 +32,21 @@
 # homed-create de cada conta que ainda não existe, no tty1. Para cadastrar a
 # YubiKey depois: `homectl update <usuário> --fido2-device=auto`.
 #
+# Contas fora do wheel (provisional) nascem com uma senha provisória, a mesma
+# para todas: my.homedProvisionalPassword ou, sem ela, pedida uma vez só pelo
+# homed-firstboot. O homed não aceita senha vazia (ela é a chave do LUKS). Depois da preparação, o homed-create
+# liga o passwordChangeNow e cada usuário escolhe a sua no primeiro login
+# (greetd corrigido, teste homed-first-login). Elas também não rodam o
+# `just home switch`: o home-manager-sync, serviço de usuário, ativa no login
+# a geração do último nixos-rebuild quando ela difere do perfil ativo.
+#
+# Espaço em disco: o home LUKS nasce com initialDiskSize e o homed o encolhe
+# ao mínimo no logout e o devolve no login (auto-resize-mode shrink-and-grow,
+# padrão com btrfs). O espaço livre é redistribuído entre os homes abertos e o
+# disco por peso (my.users.<u>.diskWeight → --rebalance-weight), que o
+# homed-create aplica também às contas que já existem. Sem isso, o primeiro
+# home fica com 85% do disco.
+#
 # A digital não destranca o home (o leitor só confirma, não fornece segredo):
 # para estas contas, a tela de bloqueio da Noctalia pula a digital e a etapa
 # do pam_u2f (home/desktop/noctalia.nix) e vai direto ao "noctalia-lock", onde
@@ -58,6 +73,7 @@ in
     let
       cfg = config.my.homedUsers;
       seedDir = config.my.homedSeedDir;
+      provisionalPassword = config.my.homedProvisionalPassword;
 
       # Roda como root, com o home aberto pelo homed-create.
       homedPopulate = pkgs.writeShellApplication {
@@ -122,8 +138,12 @@ in
           # (NEWPASSWORD na criação, PASSWORD para abrir o home).
           ask() { local p; printf '%s' "$1" >/dev/tty; read -rs p </dev/tty; echo >/dev/tty; printf '%s' "$p"; }
 
+          provisional=$(jq -r '.provisional' <<<"$entry")
+          weight=$(field rebalanceWeight)
+
           if homectl inspect "$user" >/dev/null 2>&1; then
             echo "A conta $user já existe no homed: só a preparação do home."
+            created=false
             if [[ -z ''${PASSWORD:-} ]]; then
               PASSWORD=$(ask "Senha de $user: ")
               export PASSWORD
@@ -141,12 +161,27 @@ in
             export PASSWORD=''${PASSWORD:-$NEWPASSWORD}
             echo "Criando a conta $user..."
             mapfile -t extra < <(jq -r '.createArgs[]' <<<"$entry")
+            # A provisória pode ser curta e repetida entre as contas.
+            $provisional && extra=(--enforce-password-policy=no "''${extra[@]}")
             homectl create "$user" \
               --uid="$uid" \
               --real-name="$(field realName)" \
               --member-of="$(jq -r '.groups | join(",")' <<<"$entry")" \
               --shell="$(field shell)" \
+              --disk-size="$(field initialDiskSize)" \
+              --rebalance-weight="$weight" \
               "''${extra[@]}" "$@"
+            created=true
+          fi
+
+          # O peso da redistribuição do espaço livre, também nas contas que já
+          # existem (um `homectl resize` o desliga: 0). O homectl o grava na
+          # seção perMachine do registro.
+          current=$(homectl inspect --json=short "$user" |
+            jq -r '[.perMachine[]?.rebalanceWeight | select(. != null)] | last // 100')
+          if [[ $current != "$weight" ]]; then
+            echo "Peso de $user na redistribuição do disco: $weight."
+            homectl update "$user" --rebalance-weight="$weight"
           fi
 
           # Abre o home pelo tempo da preparação e o tranca de novo, se não
@@ -166,7 +201,13 @@ in
             homectl deactivate "$user" || true
           fi
           [[ $status -eq 0 ]] || { echo "A preparação do home de $user falhou." >&2; exit "$status"; }
-          echo "Pronto: $user pode entrar pelo greeter."
+          # Só agora: com a troca pendente, o homed não abriria o home acima.
+          if $created && $provisional; then
+            homectl update "$user" --password-change-now=yes
+            echo "Pronto: $user entra pelo greeter com a senha provisória e escolhe a sua."
+          else
+            echo "Pronto: $user pode entrar pelo greeter."
+          fi
         '';
       };
 
@@ -178,10 +219,32 @@ in
           homedCreate
         ];
         text = ''
+          ask() { local p; printf '%s' "$1" >/dev/tty; read -rs p </dev/tty; echo >/dev/tty; printf '%s' "$p"; }
+          provisional=${
+            lib.escapeShellArg (lib.optionalString (provisionalPassword != null) provisionalPassword)
+          }
           for user in $(jq -r 'keys[]' /etc/homed-users.json); do
             homectl inspect "$user" >/dev/null 2>&1 && continue
             printf '\033[H\033[2J'
             echo "Primeiro boot: criando a conta $user (systemd-homed)."
+            if [[ $(jq -r --arg u "$user" '.[$u].provisional' /etc/homed-users.json) == true ]]; then
+              echo "A conta nasce com a senha provisória, a mesma das outras contas fora"
+              echo "do wheel; $user escolhe a própria senha no primeiro login."
+              echo
+              while [[ -z $provisional ]]; do
+                provisional=$(ask "Senha provisória das contas fora do wheel: ")
+                [[ -n $provisional ]] || { echo "A senha não pode ser vazia."; continue; }
+                [[ $(ask "Repita a senha: ") == "$provisional" ]] && break
+                echo "As senhas não conferem; de novo."
+                provisional=
+              done
+              until NEWPASSWORD=$provisional homed-create "$user"; do
+                echo
+                echo "Não deu certo; tecle Enter para tentar de novo."
+                read -r </dev/tty
+              done
+              continue
+            fi
             echo "O home fica cifrado com a senha escolhida aqui; a YubiKey pode ser"
             echo "cadastrada depois com: homectl update $user --fido2-device=auto"
             echo
@@ -206,6 +269,30 @@ in
                 uid = lib.mkOption { type = lib.types.int; };
                 groups = lib.mkOption { type = lib.types.listOf lib.types.str; };
                 realName = lib.mkOption { type = lib.types.str; };
+                provisional = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = ''
+                    Nasce com a senha provisória comum (pedida uma vez pelo
+                    homed-firstboot) e troca obrigatória no primeiro login, e
+                    o home-manager é ativado no login (home-manager-sync), não
+                    pelo `just home switch`.
+                  '';
+                };
+                rebalanceWeight = lib.mkOption {
+                  type = lib.types.ints.between 1 10000;
+                  default = 100;
+                  description = "Peso na redistribuição do espaço livre (homectl --rebalance-weight).";
+                };
+                initialDiskSize = lib.mkOption {
+                  type = lib.types.str;
+                  default = "32G";
+                  description = ''
+                    Tamanho do home LUKS na criação; depois, a redistribuição
+                    do espaço livre o ajusta. Sem ele, o homed daria 85% do
+                    espaço livre a cada conta nova.
+                  '';
+                };
                 createArgs = lib.mkOption {
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
@@ -221,11 +308,23 @@ in
           );
           default = lib.mapAttrs (name: u: {
             inherit (u) uid;
+            provisional = !u.sudo;
+            rebalanceWeight = u.diskWeight;
             groups = config.my.accountGroups.${name};
             realName = inputs.nix-secrets.${name}.fullName or name;
             homeManager = config.my.homeConfigurations.${name}.activationPackage or null;
           }) homedUsers;
           defaultText = lib.literalMD "as contas de my.users com homed = true";
+        };
+
+        homedProvisionalPassword = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            Senha provisória das contas provisional, trocada no primeiro login.
+            Fica legível no /nix/store: só para isso. null: o homed-firstboot
+            a pede uma vez.
+          '';
         };
 
         homedSeedDir = lib.mkOption {
@@ -262,7 +361,39 @@ in
           ) cfg
         );
 
-        environment.systemPackages = [ homedCreate ];
+        environment.systemPackages = [
+          homedCreate
+          homedFirstboot
+        ];
+
+        # Contas provisional: ativa no login a geração do home-manager do
+        # último nixos-rebuild (/etc/homed-users.json), quando o perfil ativo é
+        # outro. Sem ordem com a sessão gráfica: o activate reinicia serviços
+        # de usuário e esperar por eles travaria o login.
+        systemd.user.services.home-manager-sync =
+          lib.mkIf (lib.any (u: u.provisional) (lib.attrValues cfg))
+            {
+              description = "Ativação da geração atual do home-manager";
+              wantedBy = [ "default.target" ];
+              unitConfig.ConditionUser = lib.mapAttrsToList (name: _: "|${name}") (
+                lib.filterAttrs (_: u: u.provisional) cfg
+              );
+              path = [
+                config.nix.package
+                pkgs.coreutils
+                pkgs.jq
+              ];
+              environment.HOME_MANAGER_BACKUP_EXT = "bkp";
+              serviceConfig.Type = "oneshot";
+              script = ''
+                want=$(jq -r --arg u "$USER" '.[$u].homeManager // empty' /etc/homed-users.json)
+                [[ -n $want ]] || exit 0
+                have=$(readlink -f "$HOME/.local/state/nix/profiles/home-manager" || true)
+                [[ $have == "$want" ]] && exit 0
+                echo "Ativando $want (perfil ativo: ''${have:-nenhum})."
+                exec "$want/activate"
+              '';
+            };
 
         systemd.tmpfiles.rules = [ "d ${seedDir} 0700 root root - -" ];
 
@@ -271,6 +402,9 @@ in
         systemd.services.homed-firstboot = {
           description = "Criação das contas do systemd-homed que ainda não existem";
           wantedBy = [ "multi-user.target" ];
+          # Só no boot: num switch, tomaria o tty1 com a sessão gráfica aberta.
+          # Para criar as contas novas sem reiniciar: `run0 homed-firstboot`.
+          restartIfChanged = false;
           requires = [ "systemd-homed.service" ];
           after = [
             "systemd-homed.service"

@@ -124,9 +124,11 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 - **Senha expirada no login gráfico:** patches locais no greetd (chama
   `pam_chauthtok` quando o PAM devolve `NEW_AUTHTOK_REQD`) e no greeter
   (mostra cada prompt no campo). Como no "definir senha no próximo login"
-  do GDM, toda conta nova nasce sem senha e expirada: ao escolher o usuário,
-  o greeter pede direto a nova senha e a confirmação (`nullresetok` no PAM:
-  senha vazia só entra enquanto expirada).
+  do GDM, toda conta local nova nasce sem senha e expirada: ao escolher o
+  usuário, o greeter pede direto a nova senha e a confirmação (`nullresetok`
+  no PAM: senha vazia só entra enquanto expirada). As contas do systemd-homed
+  fora do wheel nascem com uma senha provisória comum e a troca obrigatória
+  (`passwordChangeNow`), pedida no mesmo fluxo.
 - **Firefox** (nixpkgs) é o navegador padrão de todos (salvo `my.browser` por usuário).
   - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
   - **Web apps:** as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google).

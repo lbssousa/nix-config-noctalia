@@ -113,21 +113,34 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
 
 ## Primeiro boot
 
-- Contas do systemd-homed (`homed = true`, como o `abutre`): antes do greeter,
-  o serviço `homed-firstboot` pede no tty1 a senha de cada uma que ainda não
-  existe e roda o `homed-create`. Ele cria a conta (home LUKS próprio, com
-  UID, grupos e nome da configuração), move para o home o que ficou em
-  `/persist/homed-seed` e faz a primeira ativação do home-manager. Essa senha
-  cifra o home e vale no greeter, na tela de bloqueio, no `run0` e no
-  `sudo`. A YubiKey entra depois: `homectl update <usuário>
-  --fido2-device=auto` (destrava o home com PIN e toque). Para criar à mão,
-  ou refazer a preparação de uma conta existente: `just homed-create
-  <usuário> [opções do homectl create]`.
+- Contas do systemd-homed (`homed = true`): antes do greeter, o serviço
+  `homed-firstboot` cria no tty1 cada uma que ainda não existe, com o
+  `homed-create`: home LUKS próprio (UID, grupos e nome da configuração), o
+  que ficou em `/persist/homed-seed` movido para o home e a primeira ativação
+  do home-manager.
+  - Contas do wheel (o `abutre`): o serviço pede a senha de cada uma. Ela
+    cifra o home e vale no greeter, na tela de bloqueio, no `run0` e no
+    `sudo`. A YubiKey entra depois: `homectl update <usuário>
+    --fido2-device=auto` (destrava o home com PIN e toque).
+  - As demais: nascem com a senha provisória comum `12345`
+    (`my.homedProvisionalPassword`, em `modules/nixos/workstation.nix`; com
+    `null`, o serviço a pede uma vez). O homed não aceita senha vazia,
+    porque ela é a chave do LUKS. No
+    primeiro login, o greeter pede a provisória, a nova senha e a
+    confirmação, e de novo a provisória (a libpam a apaga antes da troca).
+    O home-manager delas é ativado a cada login (`home-manager-sync`), com a
+    geração do último `nixos-rebuild`.
+  - Para criar à mão, ou refazer a preparação de uma conta existente: `just
+    homed-create <usuário> [opções do homectl create]`. Para criar as que
+    faltam sem reiniciar: `run0 homed-firstboot`.
+  - Disco: um home fechado encolhe ao mínimo, e os homes abertos dividem o
+    espaço livre por peso (`diskWeight` em `modules/users/<usuário>.nix`:
+    300 para o `abutre`, 100 para as demais).
 - O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
-- Os demais usuários começam sem senha, como no "definir senha no próximo
-  login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro acesso" e
-  pede direto a nova senha e a confirmação, e só então abre a sessão. Isso
-  depende dos patches do greetd e do Noctalia Greeter no overlay
+- Contas locais (sem `homed`) começam sem senha, como no "definir senha no
+  próximo login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro
+  acesso" e pede direto a nova senha e a confirmação, e só então abre a
+  sessão. Isso depende dos patches do greetd e do Noctalia Greeter no overlay
   (`modules/flake/packages.nix`); se a confirmação não bater, o login volta ao
   início e a conta continua sem senha. Senha vazia só é aceita enquanto a
   conta está expirada (`modules/nixos/security/first-login.nix`).

@@ -10,7 +10,11 @@
 # o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
 # pam_systemd_home, o "noctalia-lock-u2f" não pede senha, o run0 e o sudo
 # aceitam a senha, e a conta local "bob" segue entrando com o pam_unix. Sem
-# chave FIDO2 aqui: o QEMU não emula o hmac-secret.
+# chave FIDO2 aqui: o QEMU não emula o hmac-secret. A conta "carol",
+# provisional (fora do wheel), nasce no mesmo homed-firstboot com a senha
+# provisória, pedida uma vez, e sai com a troca obrigatória ligada e o seu
+# peso na redistribuição do disco; rodar o homed-create de novo devolve à
+# alice o peso que um `--rebalance-weight=off` tirou.
 #
 # greetd-expired-password: primeiro login de uma conta sem senha e expirada
 # (`chage -d 0`), como o "definir senha no próximo login" do GDM. Um greeter
@@ -234,7 +238,7 @@
             ];
 
             virtualisation = {
-              diskSize = 4096;
+              diskSize = 6144;
               memorySize = 2048;
             };
 
@@ -246,30 +250,43 @@
               pkgs.pamtester
             ];
 
-            my.homedUsers.alice = {
-              uid = 1000;
-              groups = [
-                "users"
-                "wheel"
-              ];
-              realName = "Alice Homed";
-              createArgs = [
-                "--disk-size=1G"
-                "--enforce-password-policy=no"
-              ];
-              # Faz as vezes do activationPackage do home-manager: registra
-              # quem rodou, onde e o que estava montado no home.
-              homeManager = pkgs.writeTextFile {
-                name = "fake-home-manager";
-                destination = "/activate";
-                executable = true;
-                text = ''
-                  #!/bin/sh
-                  findmnt -n -o FSTYPE "$HOME" > "$HOME/.hm-activated"
-                  echo "$(id -un) $HOME" >> "$HOME/.hm-activated"
-                '';
+            my.homedUsers =
+              let
+                # Faz as vezes do activationPackage do home-manager: registra
+                # quem rodou, onde e o que estava montado no home.
+                homeManager = pkgs.writeTextFile {
+                  name = "fake-home-manager";
+                  destination = "/activate";
+                  executable = true;
+                  text = ''
+                    #!/bin/sh
+                    findmnt -n -o FSTYPE "$HOME" > "$HOME/.hm-activated"
+                    echo "$(id -un) $HOME" >> "$HOME/.hm-activated"
+                  '';
+                };
+              in
+              {
+                alice = {
+                  uid = 1000;
+                  groups = [
+                    "users"
+                    "wheel"
+                  ];
+                  realName = "Alice Homed";
+                  initialDiskSize = "1G";
+                  createArgs = [ "--enforce-password-policy=no" ];
+                  inherit homeManager;
+                };
+                carol = {
+                  uid = 1002;
+                  groups = [ "users" ];
+                  realName = "Carol Provisória";
+                  provisional = true;
+                  rebalanceWeight = 50;
+                  initialDiskSize = "1G";
+                  inherit homeManager;
+                };
               };
-            };
 
             # Área de espera fora do /persist (a VM não tem) com o que o
             # instalador deixaria para a alice.
@@ -297,10 +314,25 @@
               machine.send_chars("${homedPassword}\n")
               machine.wait_until_tty_matches("1", "Repita a senha")
               machine.send_chars("${homedPassword}\n")
+              # Depois, a provisória das contas fora do wheel (só a carol aqui).
+              machine.wait_until_tty_matches("1", "Senha provisória das contas fora do wheel")
+              machine.send_chars("${provisionalPassword}\n")
+              machine.wait_until_tty_matches("1", "Repita a senha: $")
+              machine.send_chars("${provisionalPassword}\n")
               machine.wait_for_unit("homed-firstboot.service")
-              # Rodar de novo numa conta que existe só refaz a ativação.
+
+              def weight(user):
+                  record = json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
+                  return [m["rebalanceWeight"] for m in record.get("perMachine", []) if "rebalanceWeight" in m]
+
+              assert weight("alice") == [100], weight("alice")
+              # Rodar de novo numa conta que existe só refaz a ativação e
+              # devolve o peso da redistribuição do disco.
+              machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=off")
+              assert weight("alice") != [100], weight("alice")
               out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
               assert "já existe" in out, out
+              assert weight("alice") == [100], weight("alice")
               machine.fail("homed-create ninguem")
               record = json.loads(machine.succeed("homectl inspect --json=short alice"))
               assert record["uid"] == 1000, record["uid"]
@@ -326,6 +358,18 @@
               root = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- stat -c '%U' /home/alice")
               assert root.strip() == "alice", root
               machine.fail("test -e /var/lib/homed-seed/alice")
+
+          with subtest("conta provisional: senha provisória e troca obrigatória"):
+              carol = json.loads(machine.succeed("homectl inspect --json=short carol"))
+              assert carol["uid"] == 1002, carol["uid"]
+              assert carol.get("passwordChangeNow") is True, carol
+              assert weight("carol") == [50], weight("carol")
+              machine.succeed("homectl inspect carol | grep -q 'State: inactive'")
+              machine.succeed("echo ${provisionalPassword} | pamtester login carol authenticate")
+              machine.fail("echo ${homedPassword} | pamtester login carol authenticate")
+              # Fechado, o home encolheu do tamanho inicial (1G) ao mínimo.
+              size = int(machine.succeed("stat -c %s /home/carol.home"))
+              assert size < 1024**3, size
 
           with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
               machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")

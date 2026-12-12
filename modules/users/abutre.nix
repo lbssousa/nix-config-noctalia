@@ -9,6 +9,8 @@
     # Home cifrado pelo systemd-homed (security/homed.nix): a conta é criada
     # no primeiro boot, pelo homed-firstboot no tty1.
     homed = true;
+    # Triplo do espaço livre dos demais homes abertos ao mesmo tempo.
+    diskWeight = 300;
 
     home =
       {
