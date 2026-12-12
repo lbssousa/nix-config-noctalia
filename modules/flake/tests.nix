@@ -308,17 +308,25 @@
 
           machine.wait_for_unit("systemd-homed.service")
 
+          def answer(prompt, text, count=1):
+              # Espera a count-ésima ocorrência do prompt no tty1 e só então
+              # digita: o `read -s` do ask liga o modo sem eco depois de
+              # imprimir o prompt e pode descartar o que já foi digitado.
+              machine.wait_until_succeeds(
+                  f"test $(fold -w 160 /dev/vcs1 | grep -a -c {prompt!r}) -ge {count}"
+              )
+              machine.sleep(1)
+              machine.send_chars(text + "\n")
+
           with subtest("primeiro boot cria a conta homed a partir de /etc/homed-users.json"):
               # O homed-firstboot pede a senha no tty1, antes do getty.
-              machine.wait_until_tty_matches("1", "Senha nova de alice")
-              machine.send_chars("${homedPassword}\n")
-              machine.wait_until_tty_matches("1", "Repita a senha")
-              machine.send_chars("${homedPassword}\n")
-              # Depois, a provisória das contas fora do wheel (só a carol aqui).
-              machine.wait_until_tty_matches("1", "Senha provisória das contas fora do wheel")
-              machine.send_chars("${provisionalPassword}\n")
-              machine.wait_until_tty_matches("1", "Repita a senha: $")
-              machine.send_chars("${provisionalPassword}\n")
+              answer("Senha nova de alice", "${homedPassword}")
+              answer("Repita a senha", "${homedPassword}")
+              # Depois, a provisória das contas fora do wheel (só a carol aqui),
+              # numa tela limpa. O console da VM não mostra o "ó": o padrão o
+              # evita.
+              answer("das contas fora do wheel", "${provisionalPassword}")
+              answer("Repita a senha", "${provisionalPassword}")
               machine.wait_for_unit("homed-firstboot.service")
 
               def disk(user):
