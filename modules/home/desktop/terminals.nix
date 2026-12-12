@@ -12,7 +12,11 @@
 # No modo glassy (my.umbriel.transparency, umbriel.nix) o fundo fica a 0.65,
 # como o omarchy-theme-set-glass do Omarchy 4.5 faz nos temas: no próprio
 # terminal, e não pela opacidade da janela, para o texto continuar nítido. O
-# blur por trás vem das regras de janela do Umbriel.
+# blur por trás vem das regras de janela do Umbriel, mas o Umbriel também
+# atende ao pedido do próprio terminal (ext-background-effect-v1,
+# appearance.blur.client_requests); com o blur desligado, que é o padrão do
+# Ghostty, do kitty e do foot, o fundo translúcido ficaria sem desfoque. Por
+# isso cada terminal pede o blur explicitamente.
 {
   flake.modules.homeManager.terminals =
     { config, lib, ... }:
@@ -50,6 +54,7 @@
         + lib.optionalString glassy ''
 
           background-opacity = 0.65
+          background-blur = true
         ''
         + ''
 
@@ -67,6 +72,7 @@
         ''
         + lib.optionalString glassy ''
           background_opacity 0.65
+          background_blur 1
         ''
         + ''
           globinclude local.conf
