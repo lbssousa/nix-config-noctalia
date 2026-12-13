@@ -14,6 +14,8 @@ in
       m.locale
       m.swap
       m.kernel-tuning
+      m.oomd
+      m.shutdown
       m.preservation
       m.sops
       m.users

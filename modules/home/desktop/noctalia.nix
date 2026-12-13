@@ -90,29 +90,36 @@
 
       # A cada 5 minutos: os horários dos dinâmicos e a virada do mês do
       # bluefin. Sem conjunto dinâmico ativo, não muda nada.
-      systemd.user.services.noctalia-dynamic-wallpaper = {
-        Unit = {
-          Description = "Wallpapers dinâmicos da Noctalia";
-          PartOf = [ "graphical-session.target" ];
+      systemd.user = {
+        services.noctalia-dynamic-wallpaper = {
+          Unit = {
+            Description = "Wallpapers dinâmicos da Noctalia";
+            PartOf = [ "graphical-session.target" ];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = dynamicWallpaperExe;
+          };
         };
-        Service = {
-          Type = "oneshot";
-          ExecStart = dynamicWallpaperExe;
-        };
-      };
 
-      systemd.user.timers.noctalia-dynamic-wallpaper = {
-        Unit = {
-          Description = "Wallpapers dinâmicos da Noctalia (a cada 5 minutos)";
-          PartOf = [ "graphical-session.target" ];
+        timers.noctalia-dynamic-wallpaper = {
+          Unit = {
+            Description = "Wallpapers dinâmicos da Noctalia (a cada 5 minutos)";
+            PartOf = [ "graphical-session.target" ];
+          };
+          Timer = {
+            OnCalendar = "*:0/5";
+            Persistent = true;
+          };
+          Install = {
+            WantedBy = [ "timers.target" ];
+          };
         };
-        Timer = {
-          OnCalendar = "*:0/5";
-          Persistent = true;
-        };
-        Install = {
-          WantedBy = [ "timers.target" ];
-        };
+
+        # Fora do app.slice, onde o systemd-oomd pode encerrar processos
+        # (nixos/core/oomd.nix); os aplicativos que a shell abre vão para lá
+        # (shell.launch_apps_as_systemd_services).
+        services.noctalia.Service.Slice = "session.slice";
       };
 
       programs.noctalia = {
@@ -173,6 +180,10 @@
             font_family = lib.mkDefault "Adwaita Sans";
             clipboard_enabled = lib.mkDefault true;
             polkit_agent = lib.mkDefault true;
+            # Cada aplicativo na sua unidade do app.slice, e não dentro do
+            # serviço da shell: reiniciá-la não os fecha, e a falta de memória
+            # encerra só o culpado.
+            launch_apps_as_systemd_services = lib.mkDefault true;
             # A config vem do Nix: o assistente de primeiro uso só atrapalharia.
             setup_wizard_enabled = lib.mkDefault false;
             telemetry_enabled = lib.mkDefault false;

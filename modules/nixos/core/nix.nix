@@ -75,6 +75,9 @@
             dates = "weekly";
             options = "--delete-older-than 30d";
           };
+          # Builds só com a CPU que sobra: um rebuild não atrapalha quem está
+          # usando o computador.
+          daemonCPUSchedPolicy = "idle";
         };
 
         networking.networkmanager.enable = true;

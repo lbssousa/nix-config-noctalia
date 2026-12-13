@@ -58,6 +58,9 @@ in
               name = "crypted";
               settings = {
                 allowDiscards = true;
+                # Leituras decifradas na hora, sem passar pela fila do
+                # dm-crypt: menos latência em SSD (como no Omarchy).
+                crypttabExtraOpts = [ "no-read-workqueue" ];
               };
               # Inside LUKS, use LVM for swap + Btrfs volume
               content = {

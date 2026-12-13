@@ -160,8 +160,12 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   - Fica de fora o que depende do Hyprland ou do Omarchy: o botão de tela cheia
     do Studio (o F11 funciona), os modelos locais (`omarchy-models`) e o
     `omarchy agent look page` da skill.
-- Do Omarchy 4.5: TCP BBR com fq e o escalonador kyber nos discos
-  (`modules/nixos/core/kernel-tuning.nix`).
+- Do Omarchy 4.5: ajustes de rede, disco, CPU e Wi-Fi
+  (`modules/nixos/core/kernel-tuning.nix`) e de memória (`swap.nix`), o
+  systemd-oomd encerrando só o aplicativo que esgota a memória (`oomd.nix`) e
+  desligamento sem longas esperas (`shutdown.nix`).
+- Builds do Nix em baixa prioridade de CPU, para não atrapalhar quem usa o
+  computador.
 - Agentes de IA para todos: Claude Code, OpenCode e Antigravity CLI (Antigravity IDE no perfil de abutre).
 
 ### Atalhos principais (Super = Mod)
