@@ -217,11 +217,12 @@
           # wallpaper e central de controle na barra.
           bar.default = {
             background_opacity = lib.mkDefault 1.0;
-            # Flutuante: 4 px da borda superior e estreitada proporcionalmente ao
-            # monitor para acomodar confortavelmente os widgets atuais sem cortar
-            # o fim.
-            margin_edge = lib.mkDefault 4;
-            margin_ends = lib.mkDefault "15%";
+            # Colada na borda superior e nas laterais, ocupando 100% da largura.
+            # Sem raio, para os cantos arredondados não deixarem vãos nos cantos
+            # da tela.
+            margin_edge = lib.mkDefault 0;
+            margin_ends = lib.mkDefault 0;
+            radius = lib.mkDefault 0;
             start = lib.mkDefault [
               "noctalia/umbriel-companion:bar"
               "workspaces"
