@@ -3,7 +3,8 @@
 #
 # Pelo módulo programs.firefox do NixOS:
 #  - extensões instaladas por padrão (o usuário pode desativá-las, não
-#    removê-las): KeePassXC-Browser, Multi-Account Containers e os
+#    removê-las): KeePassXC-Browser, Pywalfox (as cores da Noctalia;
+#    home/desktop/firefox.nix), Multi-Account Containers e os
 #    "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord,
 #    Amazon e TikTok); as demais vêm da sincronização com a conta Mozilla de
 #    cada usuário. Os containers não são declarados: cada "<empresa>
@@ -26,6 +27,7 @@
       # id da extensão → slug em addons.mozilla.org.
       extensions = {
         "keepassxc-browser@keepassxc.org" = "keepassxc-browser";
+        "pywalfox@frewacom.org" = "pywalfox";
         "@testpilot-containers" = "multi-account-containers";
         "@contain-facebook" = "facebook-container";
         "@contain-google" = "google-container";
