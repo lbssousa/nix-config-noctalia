@@ -369,66 +369,66 @@ in
           homedFirstboot
         ];
 
-        # Contas provisional: ativa no login a geração do home-manager do
-        # último nixos-rebuild (/etc/homed-users.json), quando o perfil ativo é
-        # outro. Sem ordem com a sessão gráfica: o activate reinicia serviços
-        # de usuário e esperar por eles travaria o login.
-        systemd.user.services.home-manager-sync =
-          lib.mkIf (lib.any (u: u.provisional) (lib.attrValues cfg))
-            {
-              description = "Ativação da geração atual do home-manager";
-              wantedBy = [ "default.target" ];
-              unitConfig.ConditionUser = lib.mapAttrsToList (name: _: "|${name}") (
-                lib.filterAttrs (_: u: u.provisional) cfg
-              );
-              path = [
-                config.nix.package
-                pkgs.coreutils
-                pkgs.jq
-              ];
-              environment.HOME_MANAGER_BACKUP_EXT = "bkp";
-              serviceConfig.Type = "oneshot";
-              script = ''
-                want=$(jq -r --arg u "$USER" '.[$u].homeManager // empty' /etc/homed-users.json)
-                [[ -n $want ]] || exit 0
-                have=$(readlink -f "$HOME/.local/state/nix/profiles/home-manager" || true)
-                [[ $have == "$want" ]] && exit 0
-                echo "Ativando $want (perfil ativo: ''${have:-nenhum})."
-                exec "$want/activate"
-              '';
+        systemd = {
+          # Contas provisional: ativa no login a geração do home-manager do
+          # último nixos-rebuild (/etc/homed-users.json), quando o perfil ativo é
+          # outro. Sem ordem com a sessão gráfica: o activate reinicia serviços
+          # de usuário e esperar por eles travaria o login.
+          user.services.home-manager-sync = lib.mkIf (lib.any (u: u.provisional) (lib.attrValues cfg)) {
+            description = "Ativação da geração atual do home-manager";
+            wantedBy = [ "default.target" ];
+            unitConfig.ConditionUser = lib.mapAttrsToList (name: _: "|${name}") (
+              lib.filterAttrs (_: u: u.provisional) cfg
+            );
+            path = [
+              config.nix.package
+              pkgs.coreutils
+              pkgs.jq
+            ];
+            environment.HOME_MANAGER_BACKUP_EXT = "bkp";
+            serviceConfig.Type = "oneshot";
+            script = ''
+              want=$(jq -r --arg u "$USER" '.[$u].homeManager // empty' /etc/homed-users.json)
+              [[ -n $want ]] || exit 0
+              have=$(readlink -f "$HOME/.local/state/nix/profiles/home-manager" || true)
+              [[ $have == "$want" ]] && exit 0
+              echo "Ativando $want (perfil ativo: ''${have:-nenhum})."
+              exec "$want/activate"
+            '';
+          };
+
+          tmpfiles.rules = [ "d ${seedDir} 0700 root root - -" ];
+
+          # Antes do greeter e do getty do tty1, que ele usa; sai na hora quando
+          # todas as contas existem.
+          services.homed-firstboot = {
+            description = "Criação das contas do systemd-homed que ainda não existem";
+            wantedBy = [ "multi-user.target" ];
+            # Só no boot: num switch, tomaria o tty1 com a sessão gráfica aberta.
+            # Para criar as contas novas sem reiniciar: `run0 homed-firstboot`.
+            restartIfChanged = false;
+            requires = [ "systemd-homed.service" ];
+            after = [
+              "systemd-homed.service"
+              "systemd-user-sessions.service"
+              "plymouth-quit-wait.service"
+            ];
+            before = [
+              "display-manager.service"
+              "getty@tty1.service"
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              ExecStartPre = lib.optional config.boot.plymouth.enable "-${config.boot.plymouth.package}/bin/plymouth quit";
+              ExecStart = lib.getExe homedFirstboot;
+              StandardInput = "tty";
+              StandardOutput = "tty";
+              StandardError = "tty";
+              TTYPath = "/dev/tty1";
+              TTYReset = true;
+              TTYVHangup = true;
             };
-
-        systemd.tmpfiles.rules = [ "d ${seedDir} 0700 root root - -" ];
-
-        # Antes do greeter e do getty do tty1, que ele usa; sai na hora quando
-        # todas as contas existem.
-        systemd.services.homed-firstboot = {
-          description = "Criação das contas do systemd-homed que ainda não existem";
-          wantedBy = [ "multi-user.target" ];
-          # Só no boot: num switch, tomaria o tty1 com a sessão gráfica aberta.
-          # Para criar as contas novas sem reiniciar: `run0 homed-firstboot`.
-          restartIfChanged = false;
-          requires = [ "systemd-homed.service" ];
-          after = [
-            "systemd-homed.service"
-            "systemd-user-sessions.service"
-            "plymouth-quit-wait.service"
-          ];
-          before = [
-            "display-manager.service"
-            "getty@tty1.service"
-          ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStartPre = lib.optional config.boot.plymouth.enable "-${config.boot.plymouth.package}/bin/plymouth quit";
-            ExecStart = lib.getExe homedFirstboot;
-            StandardInput = "tty";
-            StandardOutput = "tty";
-            StandardError = "tty";
-            TTYPath = "/dev/tty1";
-            TTYReset = true;
-            TTYVHangup = true;
           };
         };
 

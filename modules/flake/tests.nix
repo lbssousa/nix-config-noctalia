@@ -224,356 +224,358 @@
       '';
     in
     {
-      legacyPackages.tests.homed-password = pkgs.testers.runNixOSTest {
-        name = "homed-password";
+      legacyPackages.tests = {
+        homed-password = pkgs.testers.runNixOSTest {
+          name = "homed-password";
 
-        nodes.machine =
-          { pkgs, ... }:
-          {
-            imports = with config.flake.modules.nixos; [
-              homed
-              yubikey
-              pam-policy
-              first-login
-              secret-service
-            ];
+          nodes.machine =
+            { pkgs, ... }:
+            {
+              imports = with config.flake.modules.nixos; [
+                homed
+                yubikey
+                pam-policy
+                first-login
+                secret-service
+              ];
 
-            virtualisation = {
-              diskSize = 6144;
-              memorySize = 2048;
-            };
-
-            programs.fish.enable = true;
-            # O run0 pede a autorização ao polkit (ligado no sistema pela sessão gráfica).
-            security.polkit.enable = true;
-            environment.systemPackages = [
-              pkgs.jq
-              pkgs.pamtester
-            ];
-
-            my.homedUsers =
-              let
-                # Faz as vezes do activationPackage do home-manager: registra
-                # quem rodou, onde e o que estava montado no home.
-                homeManager = pkgs.writeTextFile {
-                  name = "fake-home-manager";
-                  destination = "/activate";
-                  executable = true;
-                  text = ''
-                    #!/bin/sh
-                    findmnt -n -o FSTYPE "$HOME" > "$HOME/.hm-activated"
-                    echo "$(id -un) $HOME" >> "$HOME/.hm-activated"
-                  '';
-                };
-              in
-              {
-                alice = {
-                  uid = 1000;
-                  groups = [
-                    "users"
-                    "wheel"
-                  ];
-                  realName = "Alice Homed";
-                  diskSize = "1G";
-                  createArgs = [ "--enforce-password-policy=no" ];
-                  inherit homeManager;
-                };
-                carol = {
-                  uid = 1002;
-                  groups = [ "users" ];
-                  realName = "Carol Provisória";
-                  provisional = true;
-                  diskSize = "768M";
-                  inherit homeManager;
-                };
+              virtualisation = {
+                diskSize = 6144;
+                memorySize = 2048;
               };
 
-            # Área de espera fora do /persist (a VM não tem) com o que o
-            # instalador deixaria para a alice.
-            my.homedSeedDir = "/var/lib/homed-seed";
-            systemd.tmpfiles.rules = [
-              "d /var/lib/homed-seed/alice/Projetos 0700 root root - -"
-              "f+ /var/lib/homed-seed/alice/Projetos/semente 0644 root root - semente"
-            ];
+              programs.fish.enable = true;
+              # O run0 pede a autorização ao polkit (ligado no sistema pela sessão gráfica).
+              security.polkit.enable = true;
+              environment.systemPackages = [
+                pkgs.jq
+                pkgs.pamtester
+              ];
 
-            users.users.bob = {
-              isNormalUser = true;
-              uid = 1001;
-              password = "${homedBobPassword}";
-            };
-          };
+              my.homedUsers =
+                let
+                  # Faz as vezes do activationPackage do home-manager: registra
+                  # quem rodou, onde e o que estava montado no home.
+                  homeManager = pkgs.writeTextFile {
+                    name = "fake-home-manager";
+                    destination = "/activate";
+                    executable = true;
+                    text = ''
+                      #!/bin/sh
+                      findmnt -n -o FSTYPE "$HOME" > "$HOME/.hm-activated"
+                      echo "$(id -un) $HOME" >> "$HOME/.hm-activated"
+                    '';
+                  };
+                in
+                {
+                  alice = {
+                    uid = 1000;
+                    groups = [
+                      "users"
+                      "wheel"
+                    ];
+                    realName = "Alice Homed";
+                    diskSize = "1G";
+                    createArgs = [ "--enforce-password-policy=no" ];
+                    inherit homeManager;
+                  };
+                  carol = {
+                    uid = 1002;
+                    groups = [ "users" ];
+                    realName = "Carol Provisória";
+                    provisional = true;
+                    diskSize = "768M";
+                    inherit homeManager;
+                  };
+                };
 
-        testScript = ''
-          import json
+              # Área de espera fora do /persist (a VM não tem) com o que o
+              # instalador deixaria para a alice.
+              my.homedSeedDir = "/var/lib/homed-seed";
+              systemd.tmpfiles.rules = [
+                "d /var/lib/homed-seed/alice/Projetos 0700 root root - -"
+                "f+ /var/lib/homed-seed/alice/Projetos/semente 0644 root root - semente"
+              ];
 
-          machine.wait_for_unit("systemd-homed.service")
-
-          def answer(prompt, text, count=1):
-              # Espera a count-ésima ocorrência do prompt no tty1 e só então
-              # digita: o `read -s` do ask liga o modo sem eco depois de
-              # imprimir o prompt e pode descartar o que já foi digitado.
-              machine.wait_until_succeeds(
-                  f"test $(fold -w 160 /dev/vcs1 | grep -a -c {prompt!r}) -ge {count}"
-              )
-              machine.sleep(1)
-              machine.send_chars(text + "\n")
-
-          with subtest("primeiro boot cria a conta homed a partir de /etc/homed-users.json"):
-              # O homed-firstboot pede a senha no tty1, antes do getty.
-              answer("Senha nova de alice", "${homedPassword}")
-              answer("Repita a senha", "${homedPassword}")
-              # Depois, a provisória das contas fora do wheel (só a carol aqui),
-              # numa tela limpa. O console da VM não mostra o "ó": o padrão o
-              # evita.
-              answer("das contas fora do wheel", "${provisionalPassword}")
-              answer("Repita a senha", "${provisionalPassword}")
-              machine.wait_for_unit("homed-firstboot.service")
-
-              def disk(user):
-                  record = json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
-                  (m,) = [m for m in record.get("perMachine", []) if "diskSize" in m]
-                  # Peso 0 ou ausente: redistribuição desligada.
-                  return m["diskSize"], m.get("rebalanceWeight") or 0
-
-              assert disk("alice") == (1024**3, 0), disk("alice")
-              # Rodar de novo numa conta que existe só refaz a ativação e
-              # devolve o tamanho fixo, sem redistribuição.
-              machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=100")
-              machine.succeed("PASSWORD=${homedPassword} homectl resize alice 1536M")
-              assert disk("alice") != (1024**3, 0), disk("alice")
-              out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
-              assert "já existe" in out, out
-              assert disk("alice") == (1024**3, 0), disk("alice")
-              machine.fail("homed-create ninguem")
-              record = json.loads(machine.succeed("homectl inspect --json=short alice"))
-              assert record["uid"] == 1000, record["uid"]
-              (binding,) = record["binding"].values()
-              assert binding["storage"] == "luks", binding
-              assert binding["fileSystemType"] == "btrfs", binding
-              assert binding["imagePath"] == "/home/alice.home", binding
-              # Inativo, o NSS dá o home "/" e o shell de fallback do homed,
-              # que destranca o home; o home e o shell reais vêm no login.
-              machine.succeed("getent passwd alice | grep -q '^alice:x:1000:1000:Alice Homed:'")
-              machine.succeed("id -nG alice | grep -qw wheel")
-              machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
-              # A ativação rodou como alice, com o home LUKS montado.
-              hm = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- cat /home/alice/.hm-activated")
-              assert hm.split() == ["btrfs", "alice", "/home/alice"], hm
-              # A área de espera foi movida para o home, com o dono certo.
-              seed = machine.succeed(
-                  "PASSWORD=${homedPassword} homectl with alice -- "
-                  "stat -c '%U %a' /home/alice/Projetos /home/alice/Projetos/semente"
-              )
-              assert seed.split() == ["alice", "700", "alice", "644"], seed
-              # A raiz do home continua da alice.
-              root = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- stat -c '%U' /home/alice")
-              assert root.strip() == "alice", root
-              machine.fail("test -e /var/lib/homed-seed/alice")
-
-          with subtest("conta provisional: senha provisória e troca obrigatória"):
-              carol = json.loads(machine.succeed("homectl inspect --json=short carol"))
-              assert carol["uid"] == 1002, carol["uid"]
-              assert carol.get("passwordChangeNow") is True, carol
-              assert disk("carol") == (768 * 1024**2, 0), disk("carol")
-              machine.succeed("homectl inspect carol | grep -q 'State: inactive'")
-              machine.succeed("echo ${provisionalPassword} | pamtester login carol authenticate")
-              machine.fail("echo ${homedPassword} | pamtester login carol authenticate")
-              # Fechado, o home encolheu do tamanho inicial (1G) ao mínimo.
-              size = int(machine.succeed("stat -c %s /home/carol.home"))
-              assert size < 1024**3, size
-
-          with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
-              machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
-              machine.fail("echo errada | pamtester noctalia-lock alice authenticate")
-
-          with subtest("noctalia-lock-u2f não cai na senha"):
-              machine.fail("echo ${homedPassword} | pamtester noctalia-lock-u2f alice authenticate")
-
-          with subtest("login no TTY: a senha errada não destranca, a certa monta o home"):
-              # Mensagens do kernel cobrem o prompt do getty; o Enter o redesenha.
-              machine.wait_for_unit("getty@tty1.service")
-              machine.send_key("ret")
-              machine.wait_until_tty_matches("1", "login: ")
-              machine.send_chars("alice\n")
-              machine.wait_until_tty_matches("1", "Password: ")
-              refused = "journalctl -u systemd-homed -g 'Password for home alice is incorrect' -q --no-pager | wc -l"
-              before = int(machine.succeed(refused))
-              machine.send_chars("errada\n")
-              # O pam_systemd_home recusa e pede a senha de novo, na mesma conversa.
-              machine.wait_until_succeeds(f"test $({refused}) -gt {before}")
-              machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'")
-              machine.sleep(2)
-              machine.send_chars("${homedPassword}\n")
-              machine.wait_until_succeeds("pgrep -u alice fish")
-              machine.succeed("homectl inspect alice | grep -q 'State: active'")
-              machine.succeed("findmnt -n -o FSTYPE /home/alice | grep -qx btrfs")
-              machine.send_chars("echo $HOME > /tmp/alice-home\n")
-              machine.wait_for_file("/tmp/alice-home")
-              assert machine.succeed("cat /tmp/alice-home").strip() == "/home/alice"
-
-          with subtest("run0 aceita a senha do homed"):
-              # Sem o "Password:" do login na tela, o prompt esperado é o do run0.
-              machine.send_chars("clear\n")
-              machine.wait_until_succeeds("! fold -w 80 /dev/vcs1 | grep -q assword")
-              # O redirecionamento fica dentro do run0: o pedido de senha vai
-              # para o terminal.
-              machine.send_chars("run0 sh -c 'id -u > /tmp/alice-run0'\n")
-              machine.wait_until_tty_matches("1", "assword")
-              machine.send_chars("${homedPassword}\n")
-              machine.wait_until_succeeds("grep -qx 0 /tmp/alice-run0")
-
-          with subtest("logout tranca o home"):
-              machine.send_chars("exit\n")
-              machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'", timeout=60)
-              machine.fail("findmnt /home/alice")
-
-          with subtest("a conta local segue entrando pelo pam_unix"):
-              machine.succeed("echo ${homedBobPassword} | pamtester login bob authenticate")
-              machine.succeed("echo ${homedBobPassword} | pamtester noctalia-lock bob authenticate")
-              machine.fail("echo errada | pamtester noctalia-lock bob authenticate")
-        '';
-      };
-
-      legacyPackages.tests.homed-first-login = pkgs.testers.runNixOSTest {
-        name = "homed-first-login";
-
-        nodes.machine =
-          { pkgs, ... }:
-          {
-            # O módulo homed só liga o serviço com contas em my.homedUsers, e
-            # aí o homed-firstboot pediria a senha no tty1: aqui as contas
-            # nascem pelo homectl no testScript, com a senha provisória.
-            imports = with config.flake.modules.nixos; [
-              homed
-              yubikey
-              pam-policy
-              first-login
-              secret-service
-            ];
-            my.homedUsers = { };
-            services.homed.enable = true;
-
-            virtualisation = {
-              diskSize = 4096;
-              memorySize = 2048;
+              users.users.bob = {
+                isNormalUser = true;
+                uid = 1001;
+                password = "${homedBobPassword}";
+              };
             };
 
-            environment.systemPackages = [
-              pkgs.jq
-              pkgs.pamtester
-            ];
+          testScript = ''
+            import json
 
-            services.greetd = {
-              enable = true;
-              package = patched.greetd;
-              settings.default_session.command = "${firstLoginGreeter}";
+            machine.wait_for_unit("systemd-homed.service")
+
+            def answer(prompt, text, count=1):
+                # Espera a count-ésima ocorrência do prompt no tty1 e só então
+                # digita: o `read -s` do ask liga o modo sem eco depois de
+                # imprimir o prompt e pode descartar o que já foi digitado.
+                machine.wait_until_succeeds(
+                    f"test $(fold -w 160 /dev/vcs1 | grep -a -c {prompt!r}) -ge {count}"
+                )
+                machine.sleep(1)
+                machine.send_chars(text + "\n")
+
+            with subtest("primeiro boot cria a conta homed a partir de /etc/homed-users.json"):
+                # O homed-firstboot pede a senha no tty1, antes do getty.
+                answer("Senha nova de alice", "${homedPassword}")
+                answer("Repita a senha", "${homedPassword}")
+                # Depois, a provisória das contas fora do wheel (só a carol aqui),
+                # numa tela limpa. O console da VM não mostra o "ó": o padrão o
+                # evita.
+                answer("das contas fora do wheel", "${provisionalPassword}")
+                answer("Repita a senha", "${provisionalPassword}")
+                machine.wait_for_unit("homed-firstboot.service")
+
+                def disk(user):
+                    record = json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
+                    (m,) = [m for m in record.get("perMachine", []) if "diskSize" in m]
+                    # Peso 0 ou ausente: redistribuição desligada.
+                    return m["diskSize"], m.get("rebalanceWeight") or 0
+
+                assert disk("alice") == (1024**3, 0), disk("alice")
+                # Rodar de novo numa conta que existe só refaz a ativação e
+                # devolve o tamanho fixo, sem redistribuição.
+                machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=100")
+                machine.succeed("PASSWORD=${homedPassword} homectl resize alice 1536M")
+                assert disk("alice") != (1024**3, 0), disk("alice")
+                out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
+                assert "já existe" in out, out
+                assert disk("alice") == (1024**3, 0), disk("alice")
+                machine.fail("homed-create ninguem")
+                record = json.loads(machine.succeed("homectl inspect --json=short alice"))
+                assert record["uid"] == 1000, record["uid"]
+                (binding,) = record["binding"].values()
+                assert binding["storage"] == "luks", binding
+                assert binding["fileSystemType"] == "btrfs", binding
+                assert binding["imagePath"] == "/home/alice.home", binding
+                # Inativo, o NSS dá o home "/" e o shell de fallback do homed,
+                # que destranca o home; o home e o shell reais vêm no login.
+                machine.succeed("getent passwd alice | grep -q '^alice:x:1000:1000:Alice Homed:'")
+                machine.succeed("id -nG alice | grep -qw wheel")
+                machine.succeed("homectl inspect alice | grep -q 'State: inactive'")
+                # A ativação rodou como alice, com o home LUKS montado.
+                hm = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- cat /home/alice/.hm-activated")
+                assert hm.split() == ["btrfs", "alice", "/home/alice"], hm
+                # A área de espera foi movida para o home, com o dono certo.
+                seed = machine.succeed(
+                    "PASSWORD=${homedPassword} homectl with alice -- "
+                    "stat -c '%U %a' /home/alice/Projetos /home/alice/Projetos/semente"
+                )
+                assert seed.split() == ["alice", "700", "alice", "644"], seed
+                # A raiz do home continua da alice.
+                root = machine.succeed("PASSWORD=${homedPassword} homectl with alice -- stat -c '%U' /home/alice")
+                assert root.strip() == "alice", root
+                machine.fail("test -e /var/lib/homed-seed/alice")
+
+            with subtest("conta provisional: senha provisória e troca obrigatória"):
+                carol = json.loads(machine.succeed("homectl inspect --json=short carol"))
+                assert carol["uid"] == 1002, carol["uid"]
+                assert carol.get("passwordChangeNow") is True, carol
+                assert disk("carol") == (768 * 1024**2, 0), disk("carol")
+                machine.succeed("homectl inspect carol | grep -q 'State: inactive'")
+                machine.succeed("echo ${provisionalPassword} | pamtester login carol authenticate")
+                machine.fail("echo ${homedPassword} | pamtester login carol authenticate")
+                # Fechado, o home encolheu do tamanho inicial (1G) ao mínimo.
+                size = int(machine.succeed("stat -c %s /home/carol.home"))
+                assert size < 1024**3, size
+
+            with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
+                machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
+                machine.fail("echo errada | pamtester noctalia-lock alice authenticate")
+
+            with subtest("noctalia-lock-u2f não cai na senha"):
+                machine.fail("echo ${homedPassword} | pamtester noctalia-lock-u2f alice authenticate")
+
+            with subtest("login no TTY: a senha errada não destranca, a certa monta o home"):
+                # Mensagens do kernel cobrem o prompt do getty; o Enter o redesenha.
+                machine.wait_for_unit("getty@tty1.service")
+                machine.send_key("ret")
+                machine.wait_until_tty_matches("1", "login: ")
+                machine.send_chars("alice\n")
+                machine.wait_until_tty_matches("1", "Password: ")
+                refused = "journalctl -u systemd-homed -g 'Password for home alice is incorrect' -q --no-pager | wc -l"
+                before = int(machine.succeed(refused))
+                machine.send_chars("errada\n")
+                # O pam_systemd_home recusa e pede a senha de novo, na mesma conversa.
+                machine.wait_until_succeeds(f"test $({refused}) -gt {before}")
+                machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'")
+                machine.sleep(2)
+                machine.send_chars("${homedPassword}\n")
+                machine.wait_until_succeeds("pgrep -u alice fish")
+                machine.succeed("homectl inspect alice | grep -q 'State: active'")
+                machine.succeed("findmnt -n -o FSTYPE /home/alice | grep -qx btrfs")
+                machine.send_chars("echo $HOME > /tmp/alice-home\n")
+                machine.wait_for_file("/tmp/alice-home")
+                assert machine.succeed("cat /tmp/alice-home").strip() == "/home/alice"
+
+            with subtest("run0 aceita a senha do homed"):
+                # Sem o "Password:" do login na tela, o prompt esperado é o do run0.
+                machine.send_chars("clear\n")
+                machine.wait_until_succeeds("! fold -w 80 /dev/vcs1 | grep -q assword")
+                # O redirecionamento fica dentro do run0: o pedido de senha vai
+                # para o terminal.
+                machine.send_chars("run0 sh -c 'id -u > /tmp/alice-run0'\n")
+                machine.wait_until_tty_matches("1", "assword")
+                machine.send_chars("${homedPassword}\n")
+                machine.wait_until_succeeds("grep -qx 0 /tmp/alice-run0")
+
+            with subtest("logout tranca o home"):
+                machine.send_chars("exit\n")
+                machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: inactive'", timeout=60)
+                machine.fail("findmnt /home/alice")
+
+            with subtest("a conta local segue entrando pelo pam_unix"):
+                machine.succeed("echo ${homedBobPassword} | pamtester login bob authenticate")
+                machine.succeed("echo ${homedBobPassword} | pamtester noctalia-lock bob authenticate")
+                machine.fail("echo errada | pamtester noctalia-lock bob authenticate")
+          '';
+        };
+
+        homed-first-login = pkgs.testers.runNixOSTest {
+          name = "homed-first-login";
+
+          nodes.machine =
+            { pkgs, ... }:
+            {
+              # O módulo homed só liga o serviço com contas em my.homedUsers, e
+              # aí o homed-firstboot pediria a senha no tty1: aqui as contas
+              # nascem pelo homectl no testScript, com a senha provisória.
+              imports = with config.flake.modules.nixos; [
+                homed
+                yubikey
+                pam-policy
+                first-login
+                secret-service
+              ];
+              my.homedUsers = { };
+              services.homed.enable = true;
+
+              virtualisation = {
+                diskSize = 4096;
+                memorySize = 2048;
+              };
+
+              environment.systemPackages = [
+                pkgs.jq
+                pkgs.pamtester
+              ];
+
+              services.greetd = {
+                enable = true;
+                package = patched.greetd;
+                settings.default_session.command = "${firstLoginGreeter}";
+              };
             };
-          };
 
-        testScript = ''
-          import json
+          testScript = ''
+            import json
 
-          machine.wait_for_unit("systemd-homed.service")
-          machine.wait_for_unit("greetd.service")
+            machine.wait_for_unit("systemd-homed.service")
+            machine.wait_for_unit("greetd.service")
 
-          def record(user):
-              return json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
+            def record(user):
+                return json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
 
-          with subtest("contas homed com senha provisória e troca obrigatória"):
-              for uid, user in enumerate(["dora", "erin", "fred"], start=1100):
-                  machine.succeed(
-                      f"NEWPASSWORD=${provisionalPassword} homectl create {user} --uid={uid} "
-                      "--storage=luks --fs-type=btrfs --disk-size=400M "
-                      "--enforce-password-policy=no --password-change-now=yes"
-                  )
-                  assert record(user).get("passwordChangeNow") is True, record(user)
+            with subtest("contas homed com senha provisória e troca obrigatória"):
+                for uid, user in enumerate(["dora", "erin", "fred"], start=1100):
+                    machine.succeed(
+                        f"NEWPASSWORD=${provisionalPassword} homectl create {user} --uid={uid} "
+                        "--storage=luks --fs-type=btrfs --disk-size=400M "
+                        "--enforce-password-policy=no --password-change-now=yes"
+                    )
+                    assert record(user).get("passwordChangeNow") is True, record(user)
 
-          with subtest("primeiro login pelo greetd"):
-              machine.succeed("touch /tmp/greeter.go")
-              machine.wait_for_file("/tmp/greeter.done", timeout=300)
-              transcript = machine.succeed("cat /tmp/greeter.log")
-              print(transcript)
+            with subtest("primeiro login pelo greetd"):
+                machine.succeed("touch /tmp/greeter.go")
+                machine.wait_for_file("/tmp/greeter.done", timeout=300)
+                transcript = machine.succeed("cat /tmp/greeter.log")
+                print(transcript)
 
-          with subtest("provisória errada não entra"):
-              assert "RESULT dora error" in transcript, transcript
-              assert record("dora").get("passwordChangeNow") is True, record("dora")
+            with subtest("provisória errada não entra"):
+                assert "RESULT dora error" in transcript, transcript
+                assert record("dora").get("passwordChangeNow") is True, record("dora")
 
-          with subtest("confirmação diferente não troca a senha"):
-              assert "RESULT erin error pam_chauthtok" in transcript, transcript
-              assert record("erin").get("passwordChangeNow") is True, record("erin")
-              machine.succeed("echo ${provisionalPassword} | pamtester login erin authenticate")
+            with subtest("confirmação diferente não troca a senha"):
+                assert "RESULT erin error pam_chauthtok" in transcript, transcript
+                assert record("erin").get("passwordChangeNow") is True, record("erin")
+                machine.succeed("echo ${provisionalPassword} | pamtester login erin authenticate")
 
-          with subtest("troca a senha no primeiro login e abre a sessão"):
-              assert "RESULT fred success" in transcript, transcript
-              fred = transcript.split("SCENARIO fred")[1]
-              assert fred.count("ANSWER provisional") == 2, fred
-              assert fred.count("ANSWER new") == 2, fred
-              assert "Password change required." in fred, fred
-              assert not record("fred").get("passwordChangeNow"), record("fred")
-              machine.wait_until_succeeds("homectl inspect fred | grep -q 'State: inactive'", timeout=60)
-              machine.succeed("echo '${newPassword}' | pamtester login fred authenticate")
-              machine.fail("echo ${provisionalPassword} | pamtester login fred authenticate")
-        '';
-      };
+            with subtest("troca a senha no primeiro login e abre a sessão"):
+                assert "RESULT fred success" in transcript, transcript
+                fred = transcript.split("SCENARIO fred")[1]
+                assert fred.count("ANSWER provisional") == 2, fred
+                assert fred.count("ANSWER new") == 2, fred
+                assert "Password change required." in fred, fred
+                assert not record("fred").get("passwordChangeNow"), record("fred")
+                machine.wait_until_succeeds("homectl inspect fred | grep -q 'State: inactive'", timeout=60)
+                machine.succeed("echo '${newPassword}' | pamtester login fred authenticate")
+                machine.fail("echo ${provisionalPassword} | pamtester login fred authenticate")
+          '';
+        };
 
-      legacyPackages.tests.greetd-expired-password = pkgs.testers.runNixOSTest {
-        name = "greetd-expired-password";
+        greetd-expired-password = pkgs.testers.runNixOSTest {
+          name = "greetd-expired-password";
 
-        nodes.machine =
-          { lib, ... }:
-          {
-            environment.systemPackages = [ checkPassword ];
+          nodes.machine =
+            { lib, ... }:
+            {
+              environment.systemPackages = [ checkPassword ];
 
-            # Sem senha, como as contas do sistema (users.nix).
-            users.users = lib.genAttrs [ "alice" "bob" "carol" ] (_: {
-              isNormalUser = true;
-              initialHashedPassword = "";
-            });
+              # Sem senha, como as contas do sistema (users.nix).
+              users.users = lib.genAttrs [ "alice" "bob" "carol" ] (_: {
+                isNormalUser = true;
+                initialHashedPassword = "";
+              });
 
-            # Mesma pilha PAM do sistema: nullresetok (first-login.nix), oo7 e
-            # pam_unix "required" na troca de senha (secret-service.nix).
-            imports = with config.flake.modules.nixos; [
-              first-login
-              secret-service
-            ];
+              # Mesma pilha PAM do sistema: nullresetok (first-login.nix), oo7 e
+              # pam_unix "required" na troca de senha (secret-service.nix).
+              imports = with config.flake.modules.nixos; [
+                first-login
+                secret-service
+              ];
 
-            services.greetd = {
-              enable = true;
-              package = patched.greetd;
-              settings.default_session.command = "${testGreeter}";
+              services.greetd = {
+                enable = true;
+                package = patched.greetd;
+                settings.default_session.command = "${testGreeter}";
+              };
             };
-          };
 
-        testScript = ''
-          machine.wait_for_unit("multi-user.target")
+          testScript = ''
+            machine.wait_for_unit("multi-user.target")
 
-          with subtest("contas sem senha; só alice e carol expiradas"):
-              for user in ["alice", "carol"]:
-                  machine.succeed(f"chage -d 0 {user}")
-              machine.succeed("touch /tmp/greeter.go")
-              machine.wait_for_file("/tmp/greeter.done")
-              transcript = machine.succeed("cat /tmp/greeter.log")
-              print(transcript)
+            with subtest("contas sem senha; só alice e carol expiradas"):
+                for user in ["alice", "carol"]:
+                    machine.succeed(f"chage -d 0 {user}")
+                machine.succeed("touch /tmp/greeter.go")
+                machine.wait_for_file("/tmp/greeter.done")
+                transcript = machine.succeed("cat /tmp/greeter.log")
+                print(transcript)
 
-          with subtest("senha definida direto, sem pedir a senha atual"):
-              assert "RESULT alice success" in transcript, transcript
-              alice = transcript.split("SCENARIO alice")[1]
-              assert "Current password" not in alice and '"Password: "' not in alice, alice
-              assert alice.count('"auth_message_type": "secret"') == 2, alice
-              lastchg = machine.succeed("awk -F: '$1 == \"alice\" { print $3 }' /etc/shadow").strip()
-              assert lastchg not in ("", "0"), f"sp_lstchg ainda {lastchg!r}"
-              machine.succeed("check-password alice '${newPassword}'")
-              machine.fail("check-password alice '''")
+            with subtest("senha definida direto, sem pedir a senha atual"):
+                assert "RESULT alice success" in transcript, transcript
+                alice = transcript.split("SCENARIO alice")[1]
+                assert "Current password" not in alice and '"Password: "' not in alice, alice
+                assert alice.count('"auth_message_type": "secret"') == 2, alice
+                lastchg = machine.succeed("awk -F: '$1 == \"alice\" { print $3 }' /etc/shadow").strip()
+                assert lastchg not in ("", "0"), f"sp_lstchg ainda {lastchg!r}"
+                machine.succeed("check-password alice '${newPassword}'")
+                machine.fail("check-password alice '''")
 
-          with subtest("senha vazia não expirada não entra"):
-              assert "RESULT bob error pam_authenticate: AUTH_ERR" in transcript, transcript
-              machine.succeed("check-password bob '''")
+            with subtest("senha vazia não expirada não entra"):
+                assert "RESULT bob error pam_authenticate: AUTH_ERR" in transcript, transcript
+                machine.succeed("check-password bob '''")
 
-          with subtest("confirmação diferente não define a senha"):
-              assert "RESULT carol error pam_chauthtok" in transcript, transcript
-              machine.succeed("check-password carol '''")
-              machine.succeed("test \"$(awk -F: '$1 == \"carol\" { print $3 }' /etc/shadow)\" = 0")
-        '';
+            with subtest("confirmação diferente não define a senha"):
+                assert "RESULT carol error pam_chauthtok" in transcript, transcript
+                machine.succeed("check-password carol '''")
+                machine.succeed("test \"$(awk -F: '$1 == \"carol\" { print $3 }' /etc/shadow)\" = 0")
+          '';
+        };
       };
     };
 }
