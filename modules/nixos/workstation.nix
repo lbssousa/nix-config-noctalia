@@ -49,10 +49,5 @@ in
       m.nix-ld
       m.ai-agents
     ];
-
-    # Senha provisória das contas homed fora do wheel (security/homed.nix):
-    # cada usuário troca a sua no primeiro login. Só entra no console (o SSH é
-    # só por chave).
-    my.homedProvisionalPassword = "12345";
   };
 }

@@ -93,7 +93,7 @@ Depois da confirmação, o script:
    `my.flakeDir` do host (padrão `/persist/etc/nixos`; em `barbudus` e
    `bigodon`, `~abutre/Projetos/lbssousa/nix-config-noctalia`), com dono
    administrador, e roda `nixos-install`. Para uma conta do systemd-homed
-   (`homed = true`, como o `abutre`), o que iria para o home dela (o clone,
+   (`homed = true`; hoje nenhuma), o que iria para o home dela (o clone,
    a chave age pessoal, o `u2f_keys`) fica em `/persist/homed-seed/<usuário>`,
    só do root, até a conta ser criada no primeiro boot;
 8. deixa todos os usuários sem senha e expirados, aplica a senha do root
@@ -113,20 +113,27 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
 
 ## Primeiro boot
 
-- Contas do systemd-homed (`homed = true`): antes do greeter, o serviço
-  `homed-firstboot` cria no tty1 cada uma que ainda não existe, com o
+- O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
+- Todas as contas são locais e começam sem senha, como no "definir senha no
+  próximo login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro
+  acesso" e pede direto a nova senha e a confirmação, e só então abre a
+  sessão. Isso depende dos patches do greetd e do Noctalia Greeter no overlay
+  (`modules/flake/packages.nix`); se a confirmação não bater, o login volta ao
+  início e a conta continua sem senha. Senha vazia só é aceita enquanto a
+  conta está expirada (`modules/nixos/security/first-login.nix`).
+- Opcional, sem uso hoje: contas do systemd-homed (`homed = true` e
+  `standaloneHome = true` em `modules/users/<usuário>.nix`): antes do
+  greeter, o serviço `homed-firstboot` cria no tty1 cada uma que ainda não existe, com o
   `homed-create`: home LUKS próprio (UID, grupos e nome da configuração), o
   que ficou em `/persist/homed-seed` movido para o home e a primeira ativação
   do home-manager.
-  - Contas do wheel (o `abutre`): o serviço pede a senha de cada uma. Ela
+  - Contas do wheel: o serviço pede a senha de cada uma. Ela
     cifra o home e vale no greeter, na tela de bloqueio, no `run0` e no
     `sudo`. A YubiKey entra depois: `homectl update <usuário>
     --fido2-device=auto` (destrava o home com PIN e toque).
-  - As demais: nascem com a senha provisória comum `12345`
-    (`my.homedProvisionalPassword`, em `modules/nixos/workstation.nix`; com
-    `null`, o serviço a pede uma vez). O homed não aceita senha vazia,
-    porque ela é a chave do LUKS. No
-    primeiro login, o greeter pede a provisória, a nova senha e a
+  - As demais: nascem com uma senha provisória comum, que o serviço pede uma
+    vez (ou `my.homedProvisionalPassword`, legível no `/nix/store`). O homed
+    não aceita senha vazia, porque ela é a chave do LUKS. No primeiro login, o greeter pede a provisória, a nova senha e a
     confirmação, e de novo a provisória (a libpam a apaga antes da troca).
     O home-manager delas é ativado a cada login (`home-manager-sync`), com a
     geração do último `nixos-rebuild`.
@@ -134,18 +141,9 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
     homed-create <usuário> [opções do homectl create]`. Para criar as que
     faltam sem reiniciar: `run0 homed-firstboot`.
   - Disco: cada home tem um tamanho fixo enquanto aberto (`diskSize` em
-    `modules/users/<usuário>.nix`: 300G para o `abutre`, 40G para as
-    demais) e encolhe ao mínimo quando fechado. A redistribuição automática
-    do homed fica desligada: ao abrir um home, ela o esticava até quase todo
+    `modules/users/<usuário>.nix`, 40G por padrão) e encolhe ao mínimo
+    quando fechado. A redistribuição automática do homed fica desligada: ao abrir um home, ela o esticava até quase todo
     o espaço livre do disco.
-- O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
-- Contas locais (sem `homed`) começam sem senha, como no "definir senha no
-  próximo login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro
-  acesso" e pede direto a nova senha e a confirmação, e só então abre a
-  sessão. Isso depende dos patches do greetd e do Noctalia Greeter no overlay
-  (`modules/flake/packages.nix`); se a confirmação não bater, o login volta ao
-  início e a conta continua sem senha. Senha vazia só é aceita enquanto a
-  conta está expirada (`modules/nixos/security/first-login.nix`).
 - A chave age pessoal do `abutre` já foi gravada pelo passo 7b na instalação
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a

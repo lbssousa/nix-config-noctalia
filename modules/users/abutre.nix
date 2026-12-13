@@ -6,11 +6,6 @@
     sudo = true;
     # home-manager standalone: `just home switch` (hms), sem rebuild do sistema.
     standaloneHome = true;
-    # Home cifrado pelo systemd-homed (security/homed.nix): a conta é criada
-    # no primeiro boot, pelo homed-firstboot no tty1.
-    homed = true;
-    # Home de 300G enquanto aberto (os demais: 40G).
-    diskSize = "300G";
 
     home =
       {
