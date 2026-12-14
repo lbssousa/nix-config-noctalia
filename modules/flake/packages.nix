@@ -29,7 +29,7 @@ let
       });
 
       # Família Noctalia (noctalia, noctalia-greeter, umbriel,
-      # xdg-desktop-portal-umbriel, luciole, noctalia-secret-prompts): do
+      # xdg-desktop-portal-umbriel, luciole): do
       # overlay do flake noctalia-nix (github.com/lbssousa/noctalia-nix),
       # aplicado antes deste. Os patches são commits nos branches nix-config
       # dos forks lbssousa/noctalia, lbssousa/noctalia-greeter e
@@ -45,9 +45,12 @@ let
       # o "Pedir o PIN junto com o toque", que a tela de bloqueio e o painel do
       # polkit atendem com um campo de PIN).
       #
-      # O pinentry/askpass não é patch: os mantenedores não aceitam segredos no
-      # core (PR #4951). É o plugin lbssousa/secret-prompts, com o auxiliar
-      # noctalia-secret-prompts.
+      # O pinentry do GnuPG e o SSH_ASKPASS também vêm do branch nix-config:
+      # os clientes noctalia-pinentry e noctalia-askpass e o painel de prompts
+      # da shell (feat/pinentry e feat/ssh-askpass do fork, propostos ao
+      # upstream depois de uma conversa sobre o escopo, já que o PR #4951, de
+      # um prompter de chaveiro, foi recusado). Substituem o plugin
+      # lbssousa/secret-prompts.
       #
       # Aqui, só o que é deste nix-config: os templates dos aplicativos de
       # terminal (emuladores e btop) remapeados de `.default` para `.dark`
@@ -127,7 +130,11 @@ let
               }
           '';
 
-      # pinentry-program do gpg-agent; fora da sessão gráfica cai no pinentry-curses.
+      # pinentry-program do gpg-agent; fora da sessão gráfica cai no
+      # pinentry-curses. Os clientes vêm do pacote sem o embrulho acima, que só
+      # tem bin/noctalia. O secret-tool guarda no chaveiro as frases-senha que
+      # o usuário pedir para salvar (os caminhos padrão, em /usr/bin, não
+      # existem no NixOS).
       pinentry-noctalia =
         final.runCommand "pinentry-noctalia"
           {
@@ -135,15 +142,25 @@ let
             meta.mainProgram = "pinentry-noctalia";
           }
           ''
-            makeWrapper ${final.noctalia-secret-prompts}/bin/noctalia-pinentry $out/bin/pinentry-noctalia \
-              --set-default NOCTALIA_PINENTRY_FALLBACK ${final.pinentry-curses}/bin/pinentry-curses
+            makeWrapper ${prev.noctalia}/bin/noctalia-pinentry $out/bin/pinentry-noctalia \
+              --set-default NOCTALIA_PINENTRY_FALLBACK ${final.pinentry-curses}/bin/pinentry-curses \
+              --set-default NOCTALIA_SECRET_TOOL ${final.lib.getExe' final.libsecret "secret-tool"}
           '';
 
-      # SSH_ASKPASS (ssh, ssh-add e git); sem a shell, falha com status 1.
-      noctalia-askpass = final.runCommand "noctalia-askpass" { meta.mainProgram = "noctalia-askpass"; } ''
-        mkdir -p $out/bin
-        ln -s ${final.noctalia-secret-prompts}/bin/noctalia-askpass $out/bin/noctalia-askpass
-      '';
+      # SSH_ASKPASS (ssh, ssh-add e git); sem a shell, falha com status 1. O
+      # ssh-keygen confere uma frase-senha na chave antes de salvá-la no
+      # chaveiro ou de usá-la.
+      noctalia-askpass =
+        final.runCommand "noctalia-askpass"
+          {
+            nativeBuildInputs = [ final.makeWrapper ];
+            meta.mainProgram = "noctalia-askpass";
+          }
+          ''
+            makeWrapper ${prev.noctalia}/bin/noctalia-askpass $out/bin/noctalia-askpass \
+              --set-default NOCTALIA_SECRET_TOOL ${final.lib.getExe' final.libsecret "secret-tool"} \
+              --set-default NOCTALIA_SSH_KEYGEN ${final.lib.getExe' final.openssh "ssh-keygen"}
+          '';
     };
 in
 {

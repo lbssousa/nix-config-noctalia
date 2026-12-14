@@ -1,9 +1,9 @@
-# Pinentry do GnuPG e SSH_ASKPASS num painel da Noctalia (plugin
-# lbssousa/secret-prompts, habilitado por padrão em home/desktop/noctalia.nix),
-# para todos os usuários. Sem a shell ou sem o plugin, o pinentry cai no
-# pinentry-curses e o askpass falha (o ssh volta a perguntar no TTY).
-# O painel é modal (`modal = true` no plugin): a Noctalia escurece as telas
-# atrás dele e o Umbriel as desfoca (home/desktop/umbriel.nix), como no polkit.
+# Pinentry do GnuPG e SSH_ASKPASS num painel da Noctalia (noctalia-pinentry e
+# noctalia-askpass, do branch nix-config do fork; flake/packages.nix), para
+# todos os usuários. Sem a shell, o pinentry cai no pinentry-curses e o askpass
+# falha (o ssh volta a perguntar no TTY). O painel é modal, como o do polkit: a
+# Noctalia escurece as telas atrás dele e o Umbriel as desfoca
+# (home/desktop/umbriel.nix).
 {
   flake.modules.nixos.secret-prompts =
     { lib, pkgs, ... }:

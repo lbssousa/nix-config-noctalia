@@ -358,14 +358,6 @@
                 location = "${inputs.noctalia-plugins-community}";
                 enabled = true;
               }
-              # Plugin próprio (github.com/lbssousa/noctalia-secret-prompts),
-              # fixado no flake.lock.
-              {
-                name = "nix-secret-prompts";
-                kind = "path";
-                location = "${inputs.noctalia-secret-prompts}";
-                enabled = true;
-              }
             ];
             enabled = lib.mkDefault [
               # Oficiais
@@ -385,10 +377,6 @@
               "knyrps/nix-search"
               "muhammadessam/umbriel-monitor-control"
               "andrewdems/printers"
-              # Pinentry do GnuPG e SSH_ASKPASS num painel da shell
-              # (nixos/security/secret-prompts.nix aponta o gpg-agent e o
-              # SSH_ASKPASS para os clientes, para todos os usuários).
-              "lbssousa/secret-prompts"
               # Agentes de IA e terminal
               # Limites dos planos do Claude Code, do Codex e do Antigravity
               "ayagmar/headroom"
