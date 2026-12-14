@@ -77,6 +77,7 @@
             pandoc
             github-copilot-cli
             antigravity-ide
+            discord
           ];
           sessionPath = [ "${config.home.homeDirectory}/.cargo/bin" ];
 
