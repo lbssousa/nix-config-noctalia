@@ -67,10 +67,13 @@
           }
         else
           { radius = 3; };
-      # Trio de layouts do Omarchy (tiling, scrolling, flutuante); a lista ao
-      # contrário volta ao anterior.
+      # Os quatro layouts do Umbriel no ciclo do Mod+Ctrl+L: os do Omarchy
+      # (tiling, scrolling, flutuante) e o master logo depois do outro tiling.
+      # Com a lista explícita, o "toggle" só passa pelos modos listados; a
+      # lista ao contrário volta ao anterior.
       layouts = [
         "dwindle"
+        "master"
         "scrolling"
         "stacking"
       ];
