@@ -317,11 +317,11 @@
     "noctalia-plugins-community": {
       "flake": false,
       "locked": {
-        "lastModified": 1797205149,
-        "narHash": "sha256-RbRiR6eN9rDMHqaR2x7MeHxpRrUaI79MNbC0jgOIWbQ=",
+        "lastModified": 1797206675,
+        "narHash": "sha256-RWyE8kvK1yfEo5o5R5pifahvnT2oAVu/zVr5QTBXoFk=",
         "owner": "noctalia-dev",
         "repo": "community-plugins",
-        "rev": "0db61e2e15487e6090649f54924537f8edfd5061",
+        "rev": "4fc5bd84de4c9c1bf097303be346a3c75d138bb6",
         "type": "github"
       },
       "original": {
