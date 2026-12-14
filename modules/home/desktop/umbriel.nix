@@ -277,10 +277,14 @@
           "XF86AudioNext" = locked (noctalia "media next");
           "XF86AudioPrev" = locked (noctalia "media previous");
 
-          # Ditado (Superwhisper): começa e termina a gravação, que é colada
-          # na janela em foco.
-          "Mod+Ctrl+X" = once "spawn superwhisper record";
-          "Alt+Space" = once "spawn superwhisper record";
+          # Ditado (voxtype.nix), digitado na janela em foco: um toque começa e
+          # outro termina, ou fala-se segurando o Ctrl direito. No Omarchy a
+          # tecla é o Alt direito, que no ABNT2 é o AltGr.
+          "Mod+Ctrl+X" = once "spawn voxtype record toggle";
+          "Alt+Space" = once "spawn voxtype record toggle";
+          "Control_R" = once "spawn voxtype record start" // {
+            release = "spawn voxtype record stop";
+          };
         }
         // workspaceBinds;
 

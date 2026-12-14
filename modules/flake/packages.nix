@@ -17,7 +17,6 @@ let
       libfprint-goodix = call ../packages/_libfprint-goodix/package.nix;
       fprintd-goodix = call ../packages/_fprintd-goodix/package.nix;
       yubikey-gpg-import = call ../packages/_yubikey-gpg-import/package.nix;
-      superwhisper = call ../packages/_superwhisper/package.nix;
       dynamic-wallpapers = call ../packages/_dynamic-wallpapers/package.nix;
       game-vibes = call ../packages/_game-vibes/package.nix;
 
@@ -178,7 +177,6 @@ in
         "libfprint-goodix"
         "fprintd-goodix"
         "yubikey-gpg-import"
-        "superwhisper"
         "dynamic-wallpapers"
         "game-vibes"
         "greetd"

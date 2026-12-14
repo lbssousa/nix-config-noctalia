@@ -58,10 +58,9 @@
         vscode-fhs
         emacs-pgtk
 
-        # Tema Qt e ditado por voz (Superwhisper: packages/_superwhisper)
+        # Tema Qt
         libsForQt5.qt5ct
         kdePackages.qt6ct
-        superwhisper
 
         # TUIs do Omarchy
         lazygit
@@ -93,12 +92,6 @@
         libqalculate
         nix-search-tv
       ];
-
-      # Serviço de usuário do Superwhisper (o daemon que grava, transcreve e
-      # cola), na sessão gráfica de todo usuário. Os atalhos chamam
-      # `superwhisper record` (home/desktop/umbriel.nix).
-      systemd.packages = [ pkgs.superwhisper ];
-      systemd.user.services.superwhisper.wantedBy = [ "graphical-session.target" ];
 
       # LocalSend, com a porta aberta para receber arquivos.
       programs.localsend = {

@@ -256,6 +256,7 @@
               "spacer-tray"
               "usage"
               "spacer-headroom-right"
+              "dictation"
               "andrewdems/printers:printer"
               "nightlight"
               "caffeine"
@@ -291,6 +292,12 @@
             spacer-tray.type = "spacer";
             spacer-headroom-right.type = "spacer";
             usage.type = "ayagmar/headroom:usage";
+            # Ditado (voxtype.nix): clique grava e para. Parado, mostra o
+            # microfone normal; o padrão do plugin é o riscado, que parece mudo.
+            dictation = {
+              type = "gabedunn/voxtype:status";
+              idle_glyph = lib.mkDefault "microphone-2";
+            };
           };
 
           # Atalhos padrão da central de controle mais os blocos dos plugins.
@@ -369,6 +376,8 @@
               "alexander/screen-toolkit"
               "liamwh/emoji-picker"
               "samuelskovbakke/calculator-plus"
+              # Ditado: estado na barra e nível do microfone ao gravar
+              "gabedunn/voxtype"
               # Temas (menu de temas do Omarchy)
               "theblackdon/theme-switcher"
               # Sistema
@@ -392,6 +401,8 @@
 
           # Logos coloridos pela paleta da shell no status do NixOS.
           plugin_settings."mindnbytes/nix-status".use_themed_logos = lib.mkDefault true;
+          # Nível do microfone na parte de baixo da tela enquanto grava.
+          plugin_settings."gabedunn/voxtype".osd_enabled = lib.mkDefault true;
         };
       };
     };
