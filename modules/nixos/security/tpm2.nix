@@ -3,6 +3,8 @@
 # Depois da instalação e do Secure Boot ativo, rode `just tpm2-enroll`:
 # PCRs 0+2+7 (firmware, option ROMs e estado do Secure Boot) mais o PCR 15
 # exigido em zero. Se as medições mudarem, o initrd pede a senha do LUKS.
+# Com `--pin`, o TPM exige também um PIN no boot; isso fica no token do LUKS, e
+# nada muda aqui.
 #
 # PCR 15: com tpm2-measure-pcr=yes, o systemd-cryptsetup estende o PCR 15 com
 # a chave do volume logo depois de abri-lo. Como o TPM só libera a chave com o

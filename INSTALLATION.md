@@ -225,8 +225,9 @@ As chaves já estão no firmware, e o lanzaboote assina com essas mesmas chaves:
 Depois do Secure Boot ativo (o PCR 7 mede o estado dele):
 
 ```bash
+just tpm2-recovery-key   # primeiro: chave de recuperação (guarde no KeePassXC)
 just tpm2-enroll         # PCRs 0+2+7+15 em /dev/disk/by-partlabel/luks; também refaz o cadastro
-just tpm2-recovery-key   # chave de recuperação (guarde no KeePassXC)
+just tpm2-enroll --pin   # idem, pedindo também um PIN no boot
 just tpm2-status         # slots do LUKS, política do TPM2 e PCR 15
 just tpm2-revoke         # remove o slot do TPM2
 ```
@@ -234,6 +235,19 @@ just tpm2-revoke         # remove o slot do TPM2
 Recadastrar (ex.: após atualizar o firmware) é rodar `just tpm2-enroll` de
 novo: o slot antigo só é apagado depois que o novo entra. Outros PCRs ou
 outro disco: `TPM2_PCRS=... just tpm2-enroll`, `LUKS_DEVICE=... just tpm2-enroll`.
+
+O cadastro exige a chave de recuperação e nunca remove a senha do LUKS. Antes
+de mexer no disco, ele ensaia numa cópia do cabeçalho LUKS em RAM: cadastra o
+TPM2 e abre a cópia com ele. O ensaio deixa o PCR 15 de fora, porque o sistema
+em execução já o mediu; o slot definitivo só se prova reiniciando.
+
+**PIN.** Sem PIN, quem liga o computador chega ao greeter, e só a senha de cada
+conta protege os arquivos se o computador inteiro for levado. Com `--pin`, o
+TPM só entrega a chave a quem souber o PIN, que é um só para todos que ligam o
+computador. Faz mais sentido no notebook (`barbudus`) do que no `bigodon`.
+Erros repetidos bloqueiam o TPM por um tempo; a senha do LUKS e a chave de
+recuperação continuam abrindo o disco. Ao recadastrar, o PIN é pedido de novo;
+`--no-pin` volta ao desbloqueio automático.
 
 Se as medições mudarem, o initrd (systemd) pede a senha do LUKS como antes.
 
@@ -248,14 +262,15 @@ por boot, antes de qualquer volume ser aberto. Isso barra dois casos:
 
 O `just tpm2-enroll` confere que o PCR 15 já foi medido no boot atual e recusa
 o cadastro enquanto o initrd não fizer essa medição (`just tpm2-enroll --force`
-ignora a checagem). Também avisa se o disco ainda não tem chave de recuperação.
+ignora a checagem).
 
 Migração de um host cadastrado só com 0+2+7:
 
 1. `just boot` e reinicie: o initrd passa a medir o PCR 15, e o desbloqueio
    continua pelo cadastro antigo.
 2. `systemd-analyze pcrs 15` não pode mais mostrar só zeros.
-3. `just tpm2-enroll` (pede a senha do LUKS).
+3. `just tpm2-recovery-key`, se o disco ainda não tiver uma, e
+   `just tpm2-enroll` (pede a senha do LUKS).
 4. Reinicie e confira que o disco abre sozinho.
 
 ## Chaves SSH no TPM
