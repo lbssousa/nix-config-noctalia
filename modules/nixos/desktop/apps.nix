@@ -6,6 +6,13 @@
   flake.modules.nixos.apps =
     { pkgs, ... }:
     {
+      # Tema Qt: qt5ct e qt6ct (o qt6ct atende também pela chave "qt5ct"),
+      # configurados por usuário em home/desktop/qt.nix.
+      qt = {
+        enable = true;
+        platformTheme = "qt5ct";
+      };
+
       environment.systemPackages = with pkgs; [
         # Só a ação de polkit do Quick Unlock do KeePassXC
         # (org.keepassxc.KeePassXC.unlockDatabase): o polkitd só lê ações de
@@ -57,10 +64,6 @@
         zed-editor
         vscode-fhs
         emacs-pgtk
-
-        # Tema Qt
-        libsForQt5.qt5ct
-        kdePackages.qt6ct
 
         # TUIs do Omarchy
         lazygit

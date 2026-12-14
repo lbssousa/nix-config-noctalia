@@ -40,7 +40,8 @@
       environment.sessionVariables = {
         GTK_USE_PORTAL = "1";
         GDK_DEBUG = "portals";
-        QT_QPA_PLATFORMTHEME = "xdgdesktopportal";
+        # Nos apps Qt, o diálogo do portal vem do qt5ct/qt6ct
+        # (standard_dialogs em home/desktop/qt.nix).
       };
     };
 }
