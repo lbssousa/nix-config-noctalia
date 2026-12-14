@@ -612,7 +612,11 @@ _hash_password() {
   if command -v mkpasswd >/dev/null 2>&1; then
     mkpasswd -m yescrypt --stdin
   else
-    nix run nixpkgs#mkpasswd \
+    # Resolve mkpasswd from the flake's locked nixpkgs, not from the global
+    # flake registry: the live environment may not reach
+    # channels.nixos.org/flake-registry.json.
+    nix run --option flake-registry '' \
+      --inputs-from "$CONFIG_DIR" nixpkgs#mkpasswd \
       --option extra-substituters "$NIX_COMMUNITY_SUBSTITUTER" \
       --option extra-trusted-public-keys "$NIX_COMMUNITY_KEY" \
       -- -m yescrypt --stdin

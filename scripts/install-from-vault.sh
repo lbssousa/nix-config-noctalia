@@ -58,6 +58,11 @@ source "$SCRIPT_DIR/lib/vault.sh"
 # _ensure_tools <commands> -- <nixpkgs attributes>: re-runs this script inside
 # `nix shell` with the attributes when a command is missing. The provider
 # chosen so far travels in VAULT_PROVIDER, so the dialog isn't repeated.
+# The global flake registry is disabled (`--option flake-registry ''`):
+# `nixpkgs#...` is resolved from the flake's lock via --inputs-from, so the
+# tools come from the pinned nixpkgs even when channels.nixos.org is
+# unreachable. Without this, Nix fetches the registry anyway and the 404 on
+# flake-registry.json aborts the installation.
 _ensure_tools() {
   local cmds=() pkgs=() cmd
   while [[ "$1" != "--" ]]; do cmds+=("$1"); shift; done
@@ -69,6 +74,7 @@ _ensure_tools() {
       die "Command '$cmd' still missing inside nix shell."
     info "Fetching ${pkgs[*]} from the flake's nixpkgs..."
     _INSTALL_FROM_VAULT_SHELL="${pkgs[*]}" exec nix --extra-experimental-features "nix-command flakes" \
+      --option flake-registry '' \
       shell --inputs-from "$SCRIPT_DIR/.." "${pkgs[@]}" \
       --command bash "${BASH_SOURCE[0]}" "${ORIG_ARGS[@]}"
   done
