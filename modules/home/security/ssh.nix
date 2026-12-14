@@ -20,18 +20,22 @@
 # confirmation" do KeePassXC) e, nas FIDO, o aviso de toque e o PIN das
 # criadas com verify-required.
 #
-# Chaves SSH residentes da YubiKey, de dois jeitos:
-#  - Sem agente (o padrão): instaladas em Configurações > Segurança da
-#    Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git
-#    (IdentitiesOnly, IdentityAgent none, reuso de conexão opcional). O ssh
+# Chaves SSH residentes da YubiKey: instaladas em Configurações > Segurança da
+# Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git
+# (IdentitiesOnly, reuso de conexão opcional) com o agente que o usuário
+# escolher para o host:
+#  - Sem agente (o padrão; IdentityAgent none): o ssh usa a cópia em ~/.ssh e
 #    pede o PIN e o toque a cada conexão.
-#  - No agente, sob demanda: `ssh-add -K` carrega as residentes (o PIN,
-#    pelo painel) e cada uso pede o toque, avisado pelo painel. Nas chaves
-#    criadas com verify-required, o agente pede o PIN de novo a cada uso, e o
-#    aviso de toque vem no próprio pedido de PIN (o OpenSSH não mostra outro
-#    depois). Serve ao encaminhamento do agente e a programas sem terminal;
-#    `ssh-add -D` as tira. Não é automático: exige a YubiKey e o PIN no login.
-#    Os hosts com IdentityAgent none continuam sem agente.
+#  - Pelo agente: se a chave estiver nele (`ssh-add -K`, o PIN pelo painel),
+#    o agente assina, e cada uso pede o toque, avisado pelo painel; senão, o
+#    ssh usa a cópia em ~/.ssh. Serve ao encaminhamento do agente e a
+#    programas sem terminal; `ssh-add -D` tira as chaves.
+#  - Pelo agente, carregando a chave (AddKeysToAgent yes): a primeira
+#    conexão coloca a chave no agente. O AddKeysToAgent "no" do Host * abaixo
+#    não vale para esses hosts: o config.d vem antes.
+# Nas chaves criadas com verify-required, o agente pede o PIN a cada uso; o
+# askpass mostra o aviso de toque depois dele. Carregar as chaves no login não
+# é automático: exigiria a YubiKey e o PIN ao entrar.
 #
 # Override local: ~/.ssh/config.d/*.conf, incluído ANTES dos blocos gerados
 # (no ssh, vale o primeiro valor encontrado para cada opção).
