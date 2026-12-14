@@ -14,17 +14,38 @@
 # Sem ControlMaster no sistema instalado: ele fica só na config SSH da
 # instalação (scripts/import-ssh-yubikey.sh, usada pelo install.sh).
 #
-# Chaves SSH residentes da YubiKey: instaladas à mão em Configurações >
-# Segurança da Noctalia, que também escreve ~/.ssh/config.d/<host>.conf para os
-# hosts git (IdentitiesOnly, sem agente, reuso de conexão opcional).
+# Askpass do agente: o mesmo painel da Noctalia dos shells
+# (security/secret-prompts.nix). O agente só pergunta algo pelas chaves que
+# guarda: a confirmação das adicionadas com `ssh-add -c` (o "Require user
+# confirmation" do KeePassXC) e, nas FIDO, o aviso de toque e o PIN das
+# criadas com verify-required.
+#
+# Chaves SSH residentes da YubiKey, de dois jeitos:
+#  - Sem agente (o padrão): instaladas em Configurações > Segurança da
+#    Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git
+#    (IdentitiesOnly, IdentityAgent none, reuso de conexão opcional). O ssh
+#    pede o PIN e o toque a cada conexão.
+#  - No agente, sob demanda: `ssh-add -K` carrega as residentes (o PIN,
+#    pelo painel) e cada uso pede o toque, avisado pelo painel. Nas chaves
+#    criadas com verify-required, o agente pede o PIN de novo a cada uso, e o
+#    aviso de toque vem no próprio pedido de PIN (o OpenSSH não mostra outro
+#    depois). Serve ao encaminhamento do agente e a programas sem terminal;
+#    `ssh-add -D` as tira. Não é automático: exige a YubiKey e o PIN no login.
+#    Os hosts com IdentityAgent none continuam sem agente.
 #
 # Override local: ~/.ssh/config.d/*.conf, incluído ANTES dos blocos gerados
 # (no ssh, vale o primeiro valor encontrado para cada opção).
 {
   flake.modules.homeManager.ssh =
-    { config, ... }:
+    { config, osConfig, ... }:
     {
-      services.ssh-agent.enable = true;
+      services.ssh-agent = {
+        enable = true;
+        askpassword = {
+          enable = true;
+          program = osConfig.programs.ssh.askPassword;
+        };
+      };
       systemd.user.sessionVariables.SSH_AUTH_SOCK = "\${XDG_RUNTIME_DIR}/${config.services.ssh-agent.socket}";
 
       programs.ssh = {
