@@ -15,13 +15,6 @@
       };
       environment.sessionVariables.LIBVA_DRIVER_NAME = "iHD";
 
-      # "nvidia" precisa constar aqui mesmo em offload: o módulo do nixpkgs só
-      # constrói o driver quando ele está em videoDrivers.
-      services.xserver.videoDrivers = [
-        "modesetting"
-        "nvidia"
-      ];
-
       hardware.nvidia = {
         # 595.x (stable) não suporta a MX230.
         package = config.boot.kernelPackages.nvidiaPackages.legacy_580;
@@ -41,7 +34,24 @@
         };
       };
 
-      services.switcherooControl.enable = true;
+      services = {
+        # "nvidia" precisa constar aqui mesmo em offload: o módulo do nixpkgs só
+        # constrói o driver quando ele está em videoDrivers.
+        xserver.videoDrivers = [
+          "modesetting"
+          "nvidia"
+        ];
+
+        # Carregamento dos módulos pelo udev, em paralelo com o resto do boot (e
+        # não no systemd-modules-load, que segura o sysinit.target): o nvidia
+        # vem pelo modalias da GPU, o nvidia-uvm pelo softdep do nixpkgs, e esta
+        # regra carrega o nvidia_drm (que puxa o nvidia_modeset).
+        udev.extraRules = ''
+          ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0302*", RUN{builtin}+="kmod load nvidia_drm"
+        '';
+
+        switcherooControl.enable = true;
+      };
 
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "run-with-nvidia" ''
