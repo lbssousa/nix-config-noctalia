@@ -12,6 +12,31 @@
       ...
     }:
     let
+      # $BROWSER: o navegador padrão numa unidade própria, como a Noctalia abre
+      # os apps (app-<id>@<uuid>.service em app.slice). Quem roda "$BROWSER
+      # <url>" e espera o comando terminar (o gh, o webbrowser do Python, o
+      # git web--browse) volta na hora, mesmo quando o navegador não estava
+      # aberto e o comando vira a instância inteira; e o navegador não morre
+      # junto com o terminal. Sem o gerenciador do usuário (ex.: SSH), abre
+      # direto.
+      browser = config.my.browserApp;
+      browserOpen = pkgs.writeShellScriptBin "browser-open" ''
+        uuid=$(</proc/sys/kernel/random/uuid)
+        activation=()
+        if [ -n "''${XDG_ACTIVATION_TOKEN:-}" ]; then
+          activation=(-E XDG_ACTIVATION_TOKEN -E DESKTOP_STARTUP_ID="$XDG_ACTIVATION_TOKEN")
+        fi
+        if ${pkgs.systemd}/bin/systemd-run --user --quiet --collect \
+          --slice=app.slice \
+          --property=ExitType=cgroup --property=OOMPolicy=continue \
+          --unit="app-$(${pkgs.systemd}/bin/systemd-escape ${lib.escapeShellArg browser.appId})@''${uuid//-/}.service" \
+          "''${activation[@]}" \
+          -- ${lib.escapeShellArg browser.command} "$@" 2>/dev/null; then
+          exit 0
+        fi
+        exec ${lib.escapeShellArg browser.command} "$@"
+      '';
+
       # Sempre o justfile do sistema (/etc/nixos → my.flakeDir): dentro de
       # outro projeto com justfile próprio o wrapper do just usaria o local.
       sysJust = "just --justfile /etc/nixos/justfile";
@@ -61,11 +86,14 @@
         packages = with pkgs; [
           run0-sudo
           grc
+          browserOpen
         ];
         sessionVariables = {
           EDITOR = lib.mkDefault "nvim";
           VISUAL = lib.mkDefault "nvim";
-          BROWSER = lib.mkDefault config.my.browserApp.command;
+          # Pelo nome, não pelo caminho na store: um shell aberto antes de um
+          # switch continua achando o launcher depois do GC.
+          BROWSER = lib.mkDefault "browser-open";
         };
       };
 
