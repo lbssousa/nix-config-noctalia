@@ -116,28 +116,49 @@ in
 
           my.homes = config.home-manager.users // lib.mapAttrs (_: h: h.config) config.my.homeConfigurations;
 
-          # Primeira ativação dos usuários standalone, só enquanto não há perfil
-          # do home-manager (instalação nova): a sessão gráfica depende dos
-          # arquivos do HM (Umbriel, Noctalia). Depois, quem ativa é o usuário.
-          systemd.services = lib.mapAttrs' (
-            name: hc:
-            lib.nameValuePair "home-manager-bootstrap-${name}" {
-              description = "Primeira ativação do home-manager standalone de ${name}";
-              wantedBy = [ "multi-user.target" ];
-              before = [ "display-manager.service" ];
-              wants = [ "nix-daemon.socket" ];
-              after = [ "nix-daemon.socket" ];
-              unitConfig.ConditionPathExists = "!${hc.config.home.homeDirectory}/.local/state/nix/profiles/home-manager";
-              # O activate chama nix-build/nix-env para instalar o perfil.
-              path = [ config.nix.package ];
-              environment.HOME_MANAGER_BACKUP_EXT = "bkp";
-              serviceConfig = {
-                Type = "oneshot";
-                User = name;
-                ExecStart = "${hc.activationPackage}/activate";
-              };
-            }
-          ) (lib.filterAttrs (name: _: !users.${name}.homed) config.my.homeConfigurations);
+          systemd.services = lib.mkMerge [
+            # O home-manager ordena a ativação de cada usuário antes do
+            # systemd-user-sessions, o que segurava o greeter (~2,7 s no boot).
+            # Aqui ela segura só o login do próprio usuário: o pam_systemd
+            # espera pelo user@<uid>.service, que passa a vir depois dela. O
+            # drop-in (asDropin) vale para a instância sem substituir o template
+            # user@.service.
+            (lib.mapAttrs' (
+              name: _:
+              lib.nameValuePair "home-manager-${name}" {
+                before = lib.mkForce [ ];
+              }
+            ) nixosUsers)
+            (lib.mapAttrs' (
+              name: _:
+              lib.nameValuePair "user@${toString config.users.users.${name}.uid}" {
+                overrideStrategy = "asDropin";
+                after = [ "home-manager-${name}.service" ];
+              }
+            ) nixosUsers)
+            # Primeira ativação dos usuários standalone, só enquanto não há perfil
+            # do home-manager (instalação nova): a sessão gráfica depende dos
+            # arquivos do HM (Umbriel, Noctalia). Depois, quem ativa é o usuário.
+            (lib.mapAttrs' (
+              name: hc:
+              lib.nameValuePair "home-manager-bootstrap-${name}" {
+                description = "Primeira ativação do home-manager standalone de ${name}";
+                wantedBy = [ "multi-user.target" ];
+                before = [ "display-manager.service" ];
+                wants = [ "nix-daemon.socket" ];
+                after = [ "nix-daemon.socket" ];
+                unitConfig.ConditionPathExists = "!${hc.config.home.homeDirectory}/.local/state/nix/profiles/home-manager";
+                # O activate chama nix-build/nix-env para instalar o perfil.
+                path = [ config.nix.package ];
+                environment.HOME_MANAGER_BACKUP_EXT = "bkp";
+                serviceConfig = {
+                  Type = "oneshot";
+                  User = name;
+                  ExecStart = "${hc.activationPackage}/activate";
+                };
+              }
+            ) (lib.filterAttrs (name: _: !users.${name}.homed) config.my.homeConfigurations))
+          ];
         };
       };
 
