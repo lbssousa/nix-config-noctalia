@@ -254,8 +254,8 @@
           # console Quake usa a tecla na mesma posição, o apóstrofo.
           "Mod+Tab" = "workspace-next";
           "Mod+Shift+Tab" = "workspace-previous";
-          "Mod+Ctrl+Down" = "workspace-next";
-          "Mod+Ctrl+Up" = "workspace-previous";
+          "Mod+Alt+Down" = "workspace-next";
+          "Mod+Alt+Up" = "workspace-previous";
           "Mod+Ctrl+Tab" = "workspace-focus-last";
           "Mod+S" = "scratchpad-toggle scratchpad";
           "Mod+Alt+S" = once "window-move-to-scratchpad scratchpad";
