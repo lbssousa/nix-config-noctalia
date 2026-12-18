@@ -35,16 +35,22 @@ in
       enable = true;
       preserveAt."/persist" = {
         directories = [
-          # Symlinks: lidos por stat() comum.
+          # Tudo em bind mounts. Symlinks ("L" do tmpfiles) não substituem o
+          # que já existe, e aqui sempre existe antes (tests.ephemeral-root):
+          #  - o NetworkManager declara system-connections com "d" no tmpfiles,
+          #    e a regra dele vence a do preservation;
+          #  - o script de ativação "users" escreve os mapas de UID/GID em
+          #    /var/lib/nixos antes do tmpfiles; por isso o bind mount já no
+          #    initrd, como recomenda o README do preservation.
           {
             directory = "/etc/NetworkManager/system-connections";
-            how = "symlink";
+            mode = "0700";
           }
           {
             directory = "/var/lib/nixos";
-            how = "symlink";
+            inInitrd = true;
           }
-          # Bind mounts: StateDirectory=/lstat() recusam symlinks.
+          # StateDirectory=/lstat() também recusam symlinks.
           "/var/lib/bluetooth"
           "/var/lib/fprint"
           "/var/lib/systemd"
