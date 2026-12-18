@@ -657,6 +657,27 @@ test-homed:
 test-homed-first-login:
   cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.homed-first-login"
 
+# NixOS VM test: ephemeral root, with / on tmpfs and the VM disk on /persist;
+# what core/preservation.nix lists and passwords survive a reboot
+# (modules/flake/_tests/workstation.nix). Needs KVM.
+[group("verification")]
+test-ephemeral-root:
+  cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.ephemeral-root"
+
+# NixOS VM test: bigodon's desktop. Logs in through the greeter, checks that
+# Umbriel and Noctalia come up, and answers pkexec, ssh-askpass and pinentry in
+# Noctalia's panels (modules/flake/_tests/workstation.nix). Needs KVM; the
+# screenshots land in the result.
+[group("verification")]
+test-desktop:
+  cd "{{flake_root}}" && nix build -L --out-link result-test-desktop ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.desktop-session"
+
+# NixOS VM test: boots a host's full configuration (barbudus or bigodon) and
+# fails on any failed unit (modules/flake/_tests/workstation.nix). Needs KVM.
+[group("verification")]
+test-host host='bigodon':
+  cd "{{flake_root}}" && nix build -L --out-link "result-test-host-{{host}}" ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.host-{{host}}"
+
 # Boots a host's desktop in a throwaway VM (modules/nixos/core/vm.nix). The disk
 # image (<host>.qcow2) stays in `dir` between runs; delete it to start over.
 [group("verification")]

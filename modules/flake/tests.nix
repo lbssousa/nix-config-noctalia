@@ -1,6 +1,7 @@
 # Testes NixOS (VMs). Ficam fora de `checks` para o `nix flake check` do CI
 # continuar só avaliando; rode com `just test-greetd` e `just test-homed`
-# (precisam de KVM).
+# (precisam de KVM). Os testes com os módulos reais dos hosts (root efêmero,
+# sessão gráfica, boot de cada host) ficam em _tests/workstation.nix.
 #
 # homed-password: security/homed.nix com as pilhas PAM do sistema
 # (pam-policy.nix, first-login.nix). Cria a conta homed "alice" pelo
@@ -45,7 +46,12 @@
 # recusa e o módulo pede "Password: " outra vez. Na confirmação diferente, o
 # erro final é o do pam_unix ("required", secret-service.nix), que não
 # conhece a conta: USER_UNKNOWN.
-{ config, ... }:
+{
+  config,
+  inputs,
+  self,
+  ...
+}:
 {
   perSystem =
     { pkgs, ... }:
@@ -576,6 +582,10 @@
                 machine.succeed("test \"$(awk -F: '$1 == \"carol\" { print $3 }' /etc/shadow)\" = 0")
           '';
         };
+      }
+      // import ./_tests/workstation.nix {
+        flakeConfig = config;
+        inherit inputs self pkgs;
       };
     };
 }
