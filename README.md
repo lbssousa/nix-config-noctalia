@@ -130,8 +130,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   fora do wheel nascem com uma senha provisória comum e a troca obrigatória
   (`passwordChangeNow`), pedida no mesmo fluxo.
 - **Firefox** (nixpkgs) é o navegador padrão de todos (salvo `my.browser` por usuário).
-  - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Pywalfox, o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
-  - **Cores:** o Pywalfox aplica a paleta da Noctalia (template `pywalfox` da comunidade) e acompanha as trocas de tema e de modo claro/escuro; a própria Noctalia é o host de native messaging.
+  - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
   - **Web apps:** as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google).
 - **Brave Origin** (nixpkgs `brave-origin`) é o segundo navegador: o Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria no binário.
   - **Políticas** (`/etc/brave/policies`): extensão do KeePassXC-Browser e as cores da Noctalia (`BrowserThemeColor`, do template `chromium-based` da comunidade).
