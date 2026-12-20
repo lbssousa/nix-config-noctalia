@@ -107,10 +107,22 @@
       };
     in
     {
-      options.my.bitwarden.enable = lib.mkEnableOption "Bitwarden Desktop";
+      options.my.bitwarden = {
+        enable = lib.mkEnableOption "Bitwarden Desktop";
+
+        # O pacote corrigido acima, para quem mais abre o app
+        # (home/security/password-manager.nix).
+        package = lib.mkOption {
+          type = lib.types.package;
+          default = package;
+          readOnly = true;
+          internal = true;
+          description = "bitwarden-desktop sem o isolamento de processo e sem GTK_USE_PORTAL.";
+        };
+      };
 
       config = lib.mkIf cfg.enable {
-        home.packages = [ package ];
+        home.packages = [ cfg.package ];
 
         systemd.user.services.bitwarden = {
           Unit = {
@@ -120,7 +132,7 @@
           };
           Service = {
             ExecStartPre = lib.getExe waitForDesktop;
-            ExecStart = "${lib.getExe package} --autostart";
+            ExecStart = "${lib.getExe cfg.package} --autostart";
             TimeoutStartSec = 90;
             Restart = "on-failure";
           };

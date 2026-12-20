@@ -32,7 +32,7 @@
         keepassxc = lib.getExe pkgs.keepassxc;
       }
       // lib.optionalAttrs config.my.bitwarden.enable {
-        bitwarden = lib.getExe pkgs.bitwarden-desktop;
+        bitwarden = lib.getExe config.my.bitwarden.package;
       };
 
       stateFile = "${config.xdg.stateHome}/password-manager/default";
