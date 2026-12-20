@@ -13,10 +13,17 @@ nixpkgs (sem Flatpak). Sucessor do [nix-config](https://github.com/lbssousa/nix-
   LUKS por TPM2 nos dois hosts.
 - Segredos no repositório privado `nix-secrets` (sops-nix); chaves age no `nix-keys`.
 - **KeePassXC** é o gerenciador de senhas de todos, com o cofre sincronizado
-  pelo **Dropbox** (`my.dropbox.enable`, por ora o `abutre`). Sobe na bandeja
-  com a sessão; a extensão KeePassXC-Browser vem no Firefox e no Brave; as
+  pelo **Dropbox** (`my.dropbox.enable`; por ora desligado também no
+  `abutre`). A extensão KeePassXC-Browser vem no Firefox e no Brave; as
   chaves SSH do cofre entram no `ssh-agent` de cada usuário ao abrir o cofre
   (ex.: a chave do GitHub/`nix-secrets`).
+- **Bitwarden Desktop** ao lado do KeePassXC para quem tem
+  `my.bitwarden.enable` (por ora o `abutre`).
+- **Gerenciador de senhas padrão** escolhido sem rebuild: é o que sobe na
+  bandeja com a sessão e o que `Super+Shift+/` abre. `password-manager set
+  keepassxc|bitwarden` troca (e já troca o app na bandeja), `password-manager
+  list` mostra os disponíveis; antes de qualquer escolha vale
+  `my.passwordManager.default` (KeePassXC; Bitwarden no `abutre`).
 - Os segredos do `secretspec.toml` (chaves age da instalação, tokens do CI)
   ficam num cofre à parte, `~/Dropbox/KeePass/SecretSpec.kdbx`, só com senha
   (o provedor `kdbx` do SecretSpec não aceita YubiKey), ou em notas seguras
@@ -178,7 +185,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 | `Super+Shift+N` | neovim | `Super+K` | cheatsheet de atalhos |
 | `Super+Alt+Return` | tmux | `Super+Ctrl+V` | histórico do clipboard |
 | `Super+Ctrl+Return` | herdr | `Super+Ctrl+E` | emojis |
-| `Super+Shift+/` | KeePassXC | `Super+Ctrl+Space` | papéis de parede |
+| `Super+Shift+/` | gerenciador de senhas padrão | `Super+Ctrl+Space` | papéis de parede |
 | `Super+W` / `Super+Q` | fechar janela | `Super+Shift+Ctrl+Space` / `Super+Ctrl+T` | temas |
 | `Super+T` / `Super+F` | flutuante / tela cheia | `Print` / `Shift+Print` | captura de região / tela |
 | `Super+L` | bloquear | `Alt+Print` | gravação de tela |

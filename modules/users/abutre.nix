@@ -28,8 +28,13 @@
           # Containers e Traffic Control do Brave só neste perfil (a lista de
           # domínios é global, em my.brave.containers).
           braveContainers.enable = true;
-          # Dropbox na bandeja: sincroniza o cofre do KeePassXC.
-          dropbox.enable = true;
+          # Dropbox desligado por ora (sincronizava o cofre do KeePassXC).
+          dropbox.enable = false;
+          # Bitwarden ao lado do KeePassXC, como padrão inicial (sobe com a
+          # sessão e abre no Super+Shift+/); troca sem rebuild com
+          # `password-manager set keepassxc|bitwarden`.
+          bitwarden.enable = true;
+          passwordManager.default = "bitwarden";
         };
 
         programs = {

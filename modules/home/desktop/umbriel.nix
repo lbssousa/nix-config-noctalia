@@ -159,7 +159,8 @@
           "Mod+Shift+F" = once "spawn ${config.my.fileManagerApp.command}";
           "Mod+Shift+N" = once "spawn ${cfg.terminal} -e nvim";
           "Mod+Shift+D" = once "spawn ${cfg.terminal} -e lazydocker";
-          "Mod+Shift+Slash" = once "spawn keepassxc";
+          # Gerenciador de senhas padrão (home/security/password-manager.nix).
+          "Mod+Shift+Slash" = once "spawn password-manager open";
           "Mod+Shift+T" = once "spawn ${cfg.terminal} -e btop";
           "Mod+Shift+Q" = calculator;
           "XF86Calculator" = calculator;

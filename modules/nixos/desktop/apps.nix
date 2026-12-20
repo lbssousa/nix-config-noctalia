@@ -1,7 +1,7 @@
 # Aplicativos gráficos e TUIs padrão — levantados a partir do sistema Omarchy
 # do usuário. Todos do nixpkgs (sem Flatpak). Os navegadores ficam em
-# firefox.nix e brave.nix; o KeePassXC e o Dropbox, por usuário
-# (home/security/keepassxc.nix, home/desktop/dropbox.nix).
+# firefox.nix e brave.nix; o KeePassXC, o Bitwarden e o Dropbox, por usuário
+# (home/security/keepassxc.nix, bitwarden.nix, home/desktop/dropbox.nix).
 {
   flake.modules.nixos.apps =
     { pkgs, ... }:

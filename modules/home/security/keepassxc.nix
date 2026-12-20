@@ -14,7 +14,10 @@
 #    é o do ssh-tpm-agent, que só consulta o ssh-agent (home/security/ssh-tpm.nix).
 #  - Secret Service: continua sendo o oo7 (nixos/desktop/secret-service.nix);
 #    a integração do KeePassXC fica desligada.
-#  - Bandeja: inicia com a sessão, minimizado na bandeja.
+#  - Bandeja: inicia com a sessão, minimizado na bandeja, quando é o
+#    gerenciador de senhas padrão (home/security/password-manager.nix, que
+#    inicia este serviço). Quando não é, as chaves SSH do cofre só entram no
+#    agente depois que o KeePassXC é aberto à mão.
 #
 # Preferências: o KeePassXC grava ~/.config/keepassxc/keepassxc.ini enquanto
 # roda (cofres recentes, janela), então o arquivo não pode ser um link para o
@@ -109,7 +112,6 @@
           ExecStart = lib.getExe package;
           Restart = "on-failure";
         };
-        Install.WantedBy = [ "graphical-session.target" ];
       };
     };
 }
