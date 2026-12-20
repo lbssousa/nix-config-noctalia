@@ -14,15 +14,19 @@
       };
 
       environment.systemPackages = with pkgs; [
-        # Só a ação de polkit do Quick Unlock do KeePassXC
-        # (org.keepassxc.KeePassXC.unlockDatabase): o polkitd só lê ações de
-        # /run/current-system/sw/share/polkit-1/actions, e o app vem do perfil
-        # de cada usuário. Sem ela, o desbloqueio rápido falha no
-        # CheckAuthorization. Mesmo pkgs.keepassxc do home-manager
-        # (useGlobalPkgs).
+        # Ações de polkit dos gerenciadores de senhas: o polkitd só lê ações de
+        # /run/current-system/sw/share/polkit-1/actions, e os apps vêm do perfil
+        # de cada usuário (home-manager). Sem elas, o desbloqueio por polkit não
+        # aparece (Bitwarden) ou falha no CheckAuthorization (Quick Unlock do
+        # KeePassXC: org.keepassxc.KeePassXC.unlockDatabase). Mesmo pkgs.* do
+        # home-manager (useGlobalPkgs).
         (runCommand "keepassxc-polkit-actions" { } ''
           install -Dm644 -t $out/share/polkit-1/actions \
             ${keepassxc}/share/polkit-1/actions/org.keepassxc.KeePassXC.policy
+        '')
+        (runCommand "bitwarden-desktop-polkit-actions" { } ''
+          install -Dm644 -t $out/share/polkit-1/actions \
+            ${bitwarden-desktop}/share/polkit-1/actions/com.bitwarden.Bitwarden.policy
         '')
 
         # PDF e vídeo

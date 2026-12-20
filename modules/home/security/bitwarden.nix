@@ -66,6 +66,12 @@
           Service = {
             ExecStartPre = lib.getExe waitForDesktop;
             ExecStart = "${lib.getExe package} --autostart";
+            # O ashpd 0.12 (via oo7) toma GTK_USE_PORTAL=1 (nixos/desktop/
+            # file-manager.nix) por sandbox e manda o chaveiro para o portal
+            # Secret, que recusa o app (ele se faz não-dumpable e o portal não
+            # lê /proc/PID/root). Sem o chaveiro não há desbloqueio por polkit;
+            # fora do portal ele usa o Secret Service (oo7-daemon) direto.
+            UnsetEnvironment = [ "GTK_USE_PORTAL" ];
             TimeoutStartSec = 90;
             Restart = "on-failure";
           };
