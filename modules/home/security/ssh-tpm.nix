@@ -20,8 +20,7 @@
 # home-manager) e no environment.d do systemd --user, no lugar do ssh-agent
 # (home/security/ssh.nix). O módulo do home-manager sobe o ssh-tpm-agent com
 # -A apontando para o ssh-agent: o ssh vê as chaves do TPM e, através dele, as
-# do KeePassXC. O KeePassXC continua adicionando as chaves direto no ssh-agent
-# (SSHAgent.AuthSockOverride, home/security/keepassxc.nix), não no do TPM.
+# que estiverem no ssh-agent.
 #
 # O usuário entra no grupo tss (security/tpm2.nix) para acessar /dev/tpmrm0;
 # vale a partir do login seguinte.

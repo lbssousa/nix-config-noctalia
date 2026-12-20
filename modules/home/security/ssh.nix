@@ -1,11 +1,11 @@
-# Cliente SSH e ssh-agent de todos os usuários. As chaves do cofre do
-# KeePassXC entram no agente quando o cofre é aberto e saem quando ele é
-# travado (integração SSHAgent, home/security/keepassxc.nix). O ssh não
-# adiciona chaves ao agente por conta própria.
+# Cliente SSH e ssh-agent de todos os usuários. As chaves entram no agente
+# com `ssh-add` (a integração SSHAgent do KeePassXC fica desligada,
+# home/security/keepassxc.nix). O ssh não adiciona chaves ao agente por conta
+# própria.
 #
 # Com my.sshTpm.enable (home/security/ssh-tpm.nix), o SSH_AUTH_SOCK passa a
 # ser o do ssh-tpm-agent, que oferece as chaves do TPM e repassa a este
-# ssh-agent a busca das demais (as do KeePassXC).
+# ssh-agent a busca das demais.
 #
 # SSH_AUTH_SOCK nos shells (pelo módulo do agente) e no environment.d do
 # systemd --user: o Umbriel, a Noctalia, o KeePassXC e tudo o que eles abrem o
@@ -16,9 +16,8 @@
 #
 # Askpass do agente: o mesmo painel da Noctalia dos shells
 # (security/secret-prompts.nix). O agente só pergunta algo pelas chaves que
-# guarda: a confirmação das adicionadas com `ssh-add -c` (o "Require user
-# confirmation" do KeePassXC) e, nas FIDO, o aviso de toque e o PIN das
-# criadas com verify-required.
+# guarda: a confirmação das adicionadas com `ssh-add -c` e, nas FIDO, o aviso
+# de toque e o PIN das criadas com verify-required.
 #
 # Chaves SSH residentes da YubiKey: instaladas em Configurações > Segurança da
 # Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git
