@@ -2,7 +2,8 @@
 
 Guia para instalar `barbudus` ou `bigodon` a partir da ISO do NixOS. O
 `scripts/install.sh` automatiza quase tudo; os passos manuais que restam são
-o Secure Boot e o TPM2, feitos depois do primeiro boot.
+ligar o Secure Boot no firmware, se ele não ligar sozinho. O TPM2 se cadastra
+sozinho assim que o Secure Boot estiver ativo.
 
 ## Pré-requisitos
 
@@ -47,7 +48,9 @@ O `install-from-vault.sh` faz o resto:
    (`import-ssh-yubikey.sh`; pule com `--no-yubikey-ssh` se outra chave do
    `ssh-agent` já alcança o GitHub);
 5. roda `install.sh --age-keys-from-vault` (que se eleva sozinho);
-6. tranca o cofre ao sair, mesmo em caso de erro.
+6. grava no cofre a chave de recuperação do LUKS criada pelo `install.sh`,
+   como `LUKS_RECOVERY_KEY_<HOST>`, e a lê de volta para conferir;
+7. tranca o cofre ao sair, mesmo em caso de erro.
 
 No kdbx, sem `--database`, usa `VAULT_KDBX`, depois
 `~/Dropbox/KeePass/SecretSpec.kdbx` se existir, e por fim pergunta. As demais opções do `install.sh` (`--host`,
@@ -94,19 +97,22 @@ Depois da confirmação, o script:
 3. particiona com o disko (`--flake .#<host>`): ESP + LUKS (`crypted`) → LVM
    (`root_vg`: swap para hibernação + btrfs com `@home @nix @persist @log
    @containers @cpak @snapshots`); `/` é tmpfs;
-4. cria `modules/users/<usuario>.nix` para usuários novos (a partir de
+4. cria a chave de recuperação do LUKS e uma chave de cadastro temporária
+   (ver [Desbloqueio do LUKS por TPM2](#desbloqueio-do-luks-por-tpm2));
+   `--no-tpm2-auto-enroll` pula isso;
+5. cria `modules/users/<usuario>.nix` para usuários novos (a partir de
    `modules/users/_template.nix.in`) — o nome completo vem do `nix-secrets`;
-5. não cria chaves do Secure Boot: o lanzaboote as gera no primeiro boot
+6. não cria chaves do Secure Boot: o lanzaboote as gera no primeiro boot
    (ver [Secure Boot](#secure-boot));
-6. copia a chave age do host para `/persist/etc/sops/age/keys.txt`;
-7. faz commit dos arquivos gerados (host e usuários), clona a configuração no
+7. copia a chave age do host para `/persist/etc/sops/age/keys.txt`;
+8. faz commit dos arquivos gerados (host e usuários), clona a configuração no
    `my.flakeDir` do host (padrão `/persist/etc/nixos`; em `barbudus` e
    `bigodon`, `~abutre/Projetos/lbssousa/nix-config-noctalia`), com dono
    administrador, e roda `nixos-install`. Para uma conta do systemd-homed
    (`homed = true`; hoje nenhuma), o que iria para o home dela (o clone,
    a chave age pessoal, o `u2f_keys`) fica em `/persist/homed-seed/<usuário>`,
    só do root, até a conta ser criada no primeiro boot;
-8. deixa todos os usuários sem senha e expirados, aplica a senha do root
+9. deixa todos os usuários sem senha e expirados, aplica a senha do root
    escolhida no formulário, grava `/persist/etc/shadow` e registra a
    YubiKey para `pam_u2f` (`~/.config/Yubico/u2f_keys` de cada usuário do
    grupo wheel), se estiver conectada.
@@ -232,10 +238,33 @@ As chaves já estão no firmware, e o lanzaboote assina com essas mesmas chaves:
 
 ## Desbloqueio do LUKS por TPM2
 
-Depois do Secure Boot ativo (o PCR 7 mede o estado dele):
+**Automático, desde a instalação.** Como no instalador do Bluefin Dakota, o
+`install.sh` deixa o disco pronto para se selar no TPM2 sozinho:
+
+1. logo depois do disko, cria uma chave de recuperação
+   (`systemd-cryptenroll --recovery-key`) e uma chave de cadastro aleatória,
+   num slot próprio do LUKS, gravada em `/persist/etc/luks/tpm2-auto-enroll.key`
+   (só root, dentro do próprio volume cifrado);
+2. no fim, mostra a chave de recuperação uma vez; pelo `install-from-vault.sh`
+   ela também vai para o cofre (SecretSpec.kdbx ou Bitwarden), como
+   `LUKS_RECOVERY_KEY_<HOST>`;
+3. no sistema instalado, o `tpm2-auto-enroll.service` roda a cada boot
+   enquanto a chave de cadastro existir. Ele espera o Secure Boot ligado e
+   fora do Setup Mode (o lanzaboote cadastra as chaves no segundo boot, e até
+   lá o PCR 7 ainda muda), roda o mesmo cadastro do `just tpm2-enroll` com
+   essa chave e, se der certo, tira o slot dela do LUKS e apaga o arquivo.
+
+Do terceiro boot em diante (ou do primeiro com o Secure Boot ligado), o disco
+abre sozinho. `just tpm2-status` mostra se o cadastro ainda está pendente e
+a última tentativa. Ao contrário do Dakota, que sela só no PCR 7, a política
+é a de baixo (0+2+7+15). Quando o TPM2 recusar (ex.: depois de atualizar o
+firmware), abra com a senha ou a chave de recuperação e rode `just tpm2-enroll`.
+
+**Manual** (hosts instalados antes, `--no-tpm2-auto-enroll` ou recadastro),
+depois do Secure Boot ativo (o PCR 7 mede o estado dele):
 
 ```bash
-just tpm2-recovery-key   # primeiro: chave de recuperação (guarde no KeePassXC)
+just tpm2-recovery-key   # primeiro: chave de recuperação (guarde no gerenciador de senhas)
 just tpm2-enroll         # PCRs 0+2+7+15 em /dev/disk/by-partlabel/luks; também refaz o cadastro
 just tpm2-enroll --pin   # idem, pedindo também um PIN no boot
 just tpm2-status         # slots do LUKS, política do TPM2 e PCR 15

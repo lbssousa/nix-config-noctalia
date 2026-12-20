@@ -2,11 +2,16 @@
 # tpm2-enroll.sh — binds the LUKS volume to the TPM2 (run by `just tpm2-enroll`)
 #
 #   tpm2-enroll.sh <luks device> <pcrs> [--pin|--no-pin] [--force]
+#                  [--passphrase-file <file>]
 #
 #   --pin      ask for a PIN at boot as well (the TPM alone does not unlock)
 #   --no-pin   drop the PIN. Without either flag, a disk already enrolled keeps
 #              its mode, and a new one gets no PIN.
 #   --force    enroll PCR 15 even if the booted initrd does not measure it
+#   --passphrase-file
+#              read the LUKS passphrase from <file> (its whole contents)
+#              instead of asking; used by the automatic enrollment
+#              (tpm2-auto-enroll.service, nixos/security/tpm2.nix)
 #
 # The LUKS passphrase always stays. What it does, in order, stopping at the
 # first failure:
@@ -29,20 +34,29 @@ die() { echo "error: $*" >&2; exit 1; }
 (($# >= 2)) || { echo "usage: $0 <luks device> <pcrs> [--pin|--no-pin] [--force]" >&2; exit 2; }
 dev=$1 pcrs=$2
 shift 2
-pin_mode=keep force=false
-for flag in "$@"; do
-  case "$flag" in
+pin_mode=keep force=false passphrase_file=""
+while (($#)); do
+  case "$1" in
     --pin) pin_mode=yes ;;
     --no-pin) pin_mode=no ;;
     --force) force=true ;;
-    *) die "unknown flag '$flag' (--pin, --no-pin, --force)" ;;
+    --passphrase-file)
+      (($# >= 2)) || die "--passphrase-file needs a file"
+      passphrase_file=$2
+      shift
+      ;;
+    *) die "unknown flag '$1' (--pin, --no-pin, --force, --passphrase-file)" ;;
   esac
+  shift
 done
+[[ -z $passphrase_file || $pin_mode != yes ]] || die "--pin asks for the PIN: it can't run with --passphrase-file"
 
 ((EUID == 0)) || die "must run as root"
 [[ -b $dev ]] || die "no LUKS device at $dev (set LUKS_DEVICE)"
 cryptsetup isLuks --type luks2 "$dev" || die "$dev is not a LUKS2 volume"
-compgen -G '/dev/tpmrm*' >/dev/null || die "no TPM2 at /dev/tpmrm* (enable it in the firmware)"
+# A glob, not compgen: the non-interactive bash of nixpkgs has no compgen.
+tpm_present() { local d; for d in /dev/tpmrm*; do [[ -e $d ]] && return 0; done; return 1; }
+tpm_present || die "no TPM2 at /dev/tpmrm* (enable it in the firmware)"
 
 metadata() { cryptsetup luksDump --dump-json-metadata "$1"; }
 # "<token> <slot> <pin>" for each TPM2 token in the metadata on stdin.
@@ -54,7 +68,7 @@ tpm2_tokens() {
 before=$(metadata "$dev")
 jq -e '[.tokens[] | select(.type == "systemd-recovery" and (.keyslots | length) > 0)] | length > 0' \
   <<<"$before" >/dev/null ||
-  die "the disk has no recovery key. Create one first and keep it in KeePassXC: just tpm2-recovery-key"
+  die "the disk has no recovery key. Create one first and keep it in your password manager: just tpm2-recovery-key"
 
 # The PCR 15 rule only protects anything when the booted initrd extends PCR 15
 # after unlocking; then it is no longer zero by now.
@@ -75,8 +89,12 @@ if [[ $pin_mode == keep ]]; then
   fi
 fi
 
-read -rsp "LUKS passphrase of $dev: " passphrase
-echo
+if [[ -n $passphrase_file ]]; then
+  passphrase=$(<"$passphrase_file")
+else
+  read -rsp "LUKS passphrase of $dev: " passphrase
+  echo
+fi
 printf '%s' "$passphrase" | cryptsetup open --test-passphrase --disable-external-tokens --key-file=- "$dev" ||
   die "this passphrase does not open $dev"
 

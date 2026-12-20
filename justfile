@@ -394,6 +394,10 @@ tpm2-status:
   fi
   cryptsetup luksDump "$dev" | grep -q 'systemd-recovery' \
     || echo "--  No recovery key: just tpm2-recovery-key"
+  if [[ -f /persist/etc/luks/tpm2-auto-enroll.key ]]; then
+    echo "--  Automatic TPM2 enrollment pending (waits for Secure Boot); last attempt:"
+    journalctl -b -u tpm2-auto-enroll.service -o cat --no-pager | tail -n 3
+  fi
 
 # Needs a recovery key on the disk (just tpm2-recovery-key). The enrollment is
 # rehearsed on a copy of the LUKS header first, and an existing TPM2 slot is
@@ -413,7 +417,7 @@ tpm2-enroll *flags:
   exec "${run[@]}"
 
 # For when the TPM refuses and the passphrase is lost: store the key it prints
-# in KeePassXC.
+# in the password manager.
 # Adds a LUKS recovery key.
 [group("tpm2")]
 tpm2-recovery-key:

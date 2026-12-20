@@ -9,6 +9,10 @@
 #   2.  Writes the chosen disk to the host file
 #   3.  Partitions and formats the disk with disko (Btrfs + LUKS + LVM, tmpfs root)
 #   3b. Activates the disk swap in the live environment (prevents OOM during install)
+#   3c. Adds a LUKS recovery key and a one-time TPM2 enrollment key: the
+#       installed system seals the disk to the TPM2 by itself once Secure Boot
+#       is on (tpm2-auto-enroll.service). The recovery key is shown at the end
+#       and, through install-from-vault.sh, saved to the vault
 #   4.  Creates modules/users/<user>.nix from modules/users/_template.nix.in
 #   5.  Adds the new files to the git index (git add)
 #   6a. (Secure Boot keys: generated on the first boot by lanzaboote)
@@ -28,6 +32,7 @@
 #                           [--age-keys-backup <file>]
 #                           [--age-keys-from-vault]
 #                           [--luks-password-file <file>]
+#                           [--no-tpm2-auto-enroll]
 #                           [--non-interactive]
 #                           [--help]
 #
@@ -56,6 +61,10 @@
 #                       File with the LUKS passphrase. Without it, the
 #                       interactive form asks for it (and, with
 #                       --non-interactive, disko asks on the terminal).
+#   --no-tpm2-auto-enroll
+#                       Skips step 3c: no recovery key and no automatic TPM2
+#                       enrollment (just tpm2-recovery-key and just tpm2-enroll
+#                       later).
 #   --non-interactive   Doesn't ask questions; fails if required information
 #                       isn't provided via flags
 #   --help, -h          Show help and exit
@@ -272,6 +281,7 @@ OPT_NIX_KEYS_DIR=""
 OPT_AGE_KEYS_BACKUP=""
 OPT_AGE_KEYS_FROM_VAULT=false
 OPT_LUKS_PASSWORD_FILE=""
+OPT_TPM2_AUTO_ENROLL=true
 OPT_NON_INTERACTIVE=false
 
 while [[ $# -gt 0 ]]; do
@@ -282,6 +292,7 @@ while [[ $# -gt 0 ]]; do
     --age-keys-backup) OPT_AGE_KEYS_BACKUP="$2"; shift 2 ;;
     --age-keys-from-vault) OPT_AGE_KEYS_FROM_VAULT=true; shift ;;
     --luks-password-file) OPT_LUKS_PASSWORD_FILE="$2"; shift 2 ;;
+    --no-tpm2-auto-enroll) OPT_TPM2_AUTO_ENROLL=false; shift ;;
     --user)
       # Format: "login:Full Name:sudo|nosudo"
       # The third field is optional (default: sudo).
@@ -317,6 +328,7 @@ Usage:
                           [--age-keys-backup <file>]
                           [--age-keys-from-vault]
                           [--luks-password-file <file>]
+                          [--no-tpm2-auto-enroll]
                           [--non-interactive] [--help]
 
 Options:
@@ -349,6 +361,10 @@ Options:
   --luks-password-file
                       File with the LUKS passphrase. Without it, the form
                       asks for it (with --non-interactive, disko asks).
+  --no-tpm2-auto-enroll
+                      No recovery key and no automatic TPM2 enrollment
+                      (step 3c); do both later with just tpm2-recovery-key
+                      and just tpm2-enroll.
   --non-interactive   Doesn't ask questions; fails if required information
                       isn't provided via flags.
   --help, -h          Show this help and exit.
@@ -381,6 +397,8 @@ This script automates the steps described in INSTALLATION.md:
   2.  Writes the chosen disk to the host file
   3.  Partitions and formats the disk with disko (Btrfs + LUKS + LVM, tmpfs root)
   3b. Activates the disk swap in the live environment (prevents OOM during install)
+  3c. Adds a LUKS recovery key and a one-time TPM2 enrollment key (the
+      installed system seals the disk to the TPM2 once Secure Boot is on)
   4.  Creates modules/users/<user>.nix from modules/users/_template.nix.in
   5.  Adds the new files to the git index (git add)
   6a. (Secure Boot keys: generated on the first boot by lanzaboote)
@@ -856,8 +874,62 @@ if [[ -n "$LUKS_PASSWORD" ]]; then
 else
   "${_disko[@]}"
 fi
-unset LUKS_PASSWORD
 success "Disk partitioned and formatted successfully."
+
+# ---------------------------------------------------------------------------
+# 3c. Recovery key and automatic TPM2 enrollment
+# ---------------------------------------------------------------------------
+# Like the GNOME OS-style installers (Bluefin Dakota): the disk is sealed to
+# the TPM2 without manual steps, and the recovery key is handed out once, at
+# the end. The seal itself can't happen here: the policy includes PCR 7 (the
+# Secure Boot state), which only settles after lanzaboote enrolls its keys on
+# the second boot, and PCR 15, measured by the installed initrd. So this step
+#   1. adds a systemd-recovery key (systemd-cryptenroll --recovery-key);
+#   2. adds a random one-time passphrase in a keyslot of its own, written to
+#      /persist/etc/luks/tpm2-auto-enroll.key (root only, inside the LUKS
+#      volume itself). tpm2-auto-enroll.service (nixos/security/tpm2.nix)
+#      uses it to enroll the TPM2 once Secure Boot is on, then removes the
+#      keyslot and the file.
+# The recovery key stays in RECOVERY_KEY until the summary and, when
+# install-from-vault.sh runs this script, goes to INSTALL_OUTPUT_DIR (owned by
+# the live user) so that it stores it in the vault after the installation.
+
+echo
+info "==> Step 3c: LUKS recovery key and automatic TPM2 enrollment"
+
+LUKS_DEV="/dev/disk/by-partlabel/luks"
+RECOVERY_KEY=""
+_TPM2_ENROLL_KEY="/mnt/persist/etc/luks/tpm2-auto-enroll.key"
+
+if [[ "$OPT_TPM2_AUTO_ENROLL" != "true" ]]; then
+  info "Skipped (--no-tpm2-auto-enroll): later, just tpm2-recovery-key and just tpm2-enroll."
+elif [[ -z "$LUKS_PASSWORD" ]]; then
+  warn "The LUKS passphrase was typed into disko, not given to this script: skipping."
+  warn "After the first boot (Secure Boot on): just tpm2-recovery-key and just tpm2-enroll."
+else
+  udevadm settle
+  [[ -b "$LUKS_DEV" ]] || die "LUKS partition $LUKS_DEV not found."
+
+  RECOVERY_KEY="$(PASSWORD="$LUKS_PASSWORD" systemd-cryptenroll --recovery-key "$LUKS_DEV" 2>&1 |
+    grep -oE '[cbdefghijklnrtuv]{8}(-[cbdefghijklnrtuv]{8}){7}' | head -n1)" || true
+  [[ -n "$RECOVERY_KEY" ]] || die "Could not add a recovery key to $LUKS_DEV."
+  success "Recovery key added to the LUKS volume (shown at the end)."
+
+  install -d -o root -g root -m 700 "$(dirname "$_TPM2_ENROLL_KEY")"
+  (umask 077 && head -c 48 /dev/urandom | base64 -w0 > "$_TPM2_ENROLL_KEY")
+  chmod 400 "$_TPM2_ENROLL_KEY"
+  printf '%s' "$LUKS_PASSWORD" |
+    cryptsetup luksAddKey --key-file=- "$LUKS_DEV" "$_TPM2_ENROLL_KEY" ||
+    die "Could not add the TPM2 enrollment key to $LUKS_DEV."
+  success "One-time TPM2 enrollment key in place: the disk seals itself once Secure Boot is on."
+
+  if [[ -n "${INSTALL_OUTPUT_DIR:-}" && -d "$INSTALL_OUTPUT_DIR" ]]; then
+    (umask 077 && printf '%s' "$RECOVERY_KEY" > "$INSTALL_OUTPUT_DIR/luks-recovery-key")
+    printf '%s' "$HOST" > "$INSTALL_OUTPUT_DIR/host"
+    chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$INSTALL_OUTPUT_DIR/luks-recovery-key" "$INSTALL_OUTPUT_DIR/host"
+  fi
+fi
+unset LUKS_PASSWORD
 
 # ---------------------------------------------------------------------------
 # 3b. Activate disk swap in the live environment
@@ -1417,6 +1489,19 @@ echo -e "${GREEN}${BOLD}╔═════════════════�
 echo -e "${GREEN}${BOLD}║              Installation completed successfully!            ║${RESET}"
 echo -e "${GREEN}${BOLD}╚══════════════════════════════════════════════════════════════╝${RESET}"
 echo
+if [[ -n "$RECOVERY_KEY" ]]; then
+  echo -e "  ${YELLOW}${BOLD}LUKS recovery key${RESET} (opens the disk if the TPM2 refuses, e.g. after a"
+  echo -e "  firmware update; then run ${CYAN}just tpm2-enroll${RESET} to seal it again):"
+  echo
+  echo -e "    ${BOLD}$RECOVERY_KEY${RESET}"
+  echo
+  if [[ -n "${INSTALL_OUTPUT_DIR:-}" ]]; then
+    echo -e "  install-from-vault.sh stores it in the vault next (LUKS_RECOVERY_KEY_${HOST^^})."
+  else
+    echo -e "  ${YELLOW}Write it down or store it in your password manager now: it is not shown again.${RESET}"
+  fi
+  echo
+fi
 echo -e "  To finish, unmount and reboot:"
 echo -e "    ${CYAN}sudo umount -R /mnt${RESET}"
 echo -e "    ${CYAN}sudo reboot${RESET}"
@@ -1429,8 +1514,14 @@ fi
 echo -e "    • Secure Boot: with the firmware in Setup Mode, the first boot creates the keys;"
 echo -e "      reboot once more so systemd-boot enrolls them, then enable Secure Boot in the"
 echo -e "      firmware if it did not turn on by itself (see ${BOLD}INSTALLATION.md${RESET} → 'Secure Boot')"
-echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}just tpm2-recovery-key${RESET},"
-echo -e "      then ${CYAN}just tpm2-enroll${RESET} (${CYAN}--pin${RESET} to also ask for a PIN at boot)"
+if [[ -n "$RECOVERY_KEY" ]]; then
+  echo -e "    • Automatic LUKS unlock via TPM2: once Secure Boot is on, the next boot"
+  echo -e "      seals the disk by itself (tpm2-auto-enroll.service); check with ${CYAN}just tpm2-status${RESET}."
+  echo -e "      ${CYAN}just tpm2-enroll --pin${RESET} afterwards to also ask for a PIN at boot"
+else
+  echo -e "    • Then enable automatic LUKS unlock via TPM2: ${CYAN}just tpm2-recovery-key${RESET},"
+  echo -e "      then ${CYAN}just tpm2-enroll${RESET} (${CYAN}--pin${RESET} to also ask for a PIN at boot)"
+fi
 if [[ "$OPT_AGE_KEYS_FROM_VAULT" == "true" ]]; then
   echo -e "    • Personal age keys already installed from the vault (step 7b)."
 else

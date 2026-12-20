@@ -17,7 +17,10 @@
 #   4. Imports the YubiKey resident SSH keys for nix-secrets
 #      (import-ssh-yubikey.sh), unless already done or --no-yubikey-ssh
 #   5. Runs install.sh --age-keys-from-vault (it elevates itself)
-#   6. Locks the vault on exit, whatever the outcome
+#   6. Stores the LUKS recovery key that install.sh created (step 3c) in the
+#      vault, as LUKS_RECOVERY_KEY_<HOST> (secretspec profile "install"), and
+#      reads it back
+#   7. Locks the vault on exit, whatever the outcome
 #
 # Usage:
 #   bash scripts/install-from-vault.sh [--provider kdbx|bitwarden]
@@ -102,7 +105,10 @@ _ensure_tools $(vault_required_cmds) -- "${BASE_PKGS[@]}" $(vault_required_pkgs)
 # 2. Unlock
 info "Unlocking the vault: $VAULT_PROVIDER"
 vault_open || die "Could not unlock the vault."
-trap 'vault_close' EXIT
+# What install.sh hands back (the recovery key), in RAM, owned by this user.
+INSTALL_OUTPUT_DIR="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/install-output.XXXXXX")"
+export INSTALL_OUTPUT_DIR
+trap 'vault_close; rm -rf "$INSTALL_OUTPUT_DIR"' EXIT
 
 # 3. Required keys of the "install" profile
 info "Checking the keys in $(vault_describe)"
@@ -117,3 +123,24 @@ fi
 
 # 5. Installation (the unlocked session goes in the environment)
 bash "$SCRIPT_DIR/install.sh" --age-keys-from-vault "${INSTALL_ARGS[@]}"
+
+# 6. LUKS recovery key → vault
+if [[ -s "$INSTALL_OUTPUT_DIR/luks-recovery-key" ]]; then
+  host="$(<"$INSTALL_OUTPUT_DIR/host")"
+  key="LUKS_RECOVERY_KEY_${host^^}"
+  key="${key//-/_}"
+  if ! grep -q "^$key *=" "$VAULT_SPEC"; then
+    echo -e "${RED}[ERRO]${RESET} $key is not declared in secretspec.toml (profile install):" >&2
+    echo "        the recovery key shown above was NOT saved. Store it by hand." >&2
+    exit 1
+  fi
+  info "Storing the LUKS recovery key in $(vault_describe) ($key)"
+  if vault_set "$key" "$INSTALL_OUTPUT_DIR/luks-recovery-key" &&
+    [[ "$(vault_get "$key")" == "$(<"$INSTALL_OUTPUT_DIR/luks-recovery-key")" ]]; then
+    info "Recovery key stored and read back."
+  else
+    echo -e "${RED}[ERRO]${RESET} Could not store $key in $(vault_describe):" >&2
+    echo "        the recovery key shown above was NOT saved. Store it by hand." >&2
+    exit 1
+  fi
+fi
