@@ -19,7 +19,8 @@ nixpkgs (sem Flatpak). Sucessor do [nix-config](https://github.com/lbssousa/nix-
   (ex.: a chave do GitHub/`nix-secrets`).
 - Os segredos do `secretspec.toml` (chaves age da instalação, tokens do CI)
   ficam num cofre à parte, `~/Dropbox/KeePass/SecretSpec.kdbx`, só com senha
-  (o provedor `kdbx` do SecretSpec não aceita YubiKey).
+  (o provedor `kdbx` do SecretSpec não aceita YubiKey), ou em notas seguras
+  do Bitwarden (`bitwarden-cli`); os scripts perguntam qual.
 
 Instalação: [INSTALLATION.md](INSTALLATION.md).
 
@@ -199,11 +200,13 @@ A tabela completa está em `modules/home/desktop/umbriel.nix`.
 ## Ferramentas
 
 `nix develop` traz `just`, `nixfmt`, `statix`, `deadnix`, `nvd`, `sops`, `age`,
-e `secretspec`. O `secretspec.toml` declara os segredos de desenvolvimento/CI
+`secretspec` e `bitwarden-cli`. O `secretspec.toml` declara os segredos de desenvolvimento/CI
 (o sops-nix continua cuidando dos segredos do sistema), guardados em
 `~/Dropbox/KeePass/SecretSpec.kdbx`:
 `secretspec <comando> --provider kdbx:$HOME/Dropbox/KeePass/SecretSpec.kdbx`,
-com a senha em `SECRETSPEC_KDBX_PASSWORD`.
+com a senha em `SECRETSPEC_KDBX_PASSWORD`, ou no Bitwarden:
+`secretspec <comando> --provider 'bw://?type=securenote&field=notes'`, com a
+sessão em `BW_SESSION`.
 
 O CI (`.github/workflows/validate.yml` e `update-noctalia-nix.yml`) precisa
 do secret `NIX_SECRETS_SSH_KEY` (deploy key somente leitura do `nix-secrets`);
@@ -249,7 +252,7 @@ localmente; se algum fosse, ele para (`ALLOW_LOCAL_NOCTALIA_BUILD=1` força).
 
 **Segredos:**
 - no noctalia-nix: `CACHIX_AUTH_TOKEN` e `FORKS_TOKEN`, cadastrados a partir
-  do `SecretSpec.kdbx` com `just noctalia-nix-secrets`;
+  do `SecretSpec.kdbx` ou do Bitwarden com `just noctalia-nix-secrets`;
 - aqui: `NIX_SECRETS_SSH_KEY`.
 
 **Conferir** se um pacote está no cache:

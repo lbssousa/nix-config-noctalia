@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # noctalia-nix-secrets.sh — grava os segredos do CI do lbssousa/noctalia-nix
 # (o flake agregador da família Noctalia) a partir do SecretSpec.kdbx no
-# Dropbox, pelo secretspec (scripts/lib/vault.sh, perfil default de
-# secretspec.toml: entradas secretspec/lbssousa-nixos/default/<CHAVE>):
+# Dropbox ou do Bitwarden, pelo secretspec (scripts/lib/vault.sh, perfil
+# default de secretspec.toml: entradas secretspec/lbssousa-nixos/default/<CHAVE>):
 #
 #   CACHIX_AUTH_TOKEN  token de escrita do Cachix lbssousa-noctalia
 #   FORKS_TOKEN        PAT fine-grained (Contents: read and write em
@@ -16,14 +16,19 @@
 # arquivos: passam por pipes até o secretspec e o `gh secret set`.
 #
 # Rode no terminal (o desbloqueio do cofre é interativo):
-#   bash scripts/noctalia-nix-secrets.sh [--repo dono/repo] [--database arquivo.kdbx]
+#   bash scripts/noctalia-nix-secrets.sh [--repo dono/repo] [--provider kdbx|bitwarden]
+#                                        [--database arquivo.kdbx] [--email conta]
+# Sem --provider (nem VAULT_PROVIDER), --database escolhe o kdbx; senão, um
+# diálogo pergunta.
 set -euo pipefail
 
 repo=lbssousa/noctalia-nix
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo) repo=$2; shift 2 ;;
+    --provider) export VAULT_PROVIDER=$2; shift 2 ;;
     --database) export VAULT_KDBX=$2; shift 2 ;;
+    --email) export BW_EMAIL=$2; shift 2 ;;
     *) echo "Opção desconhecida: $1" >&2; exit 1 ;;
   esac
 done
@@ -40,6 +45,12 @@ VAULT_PROFILE=default
 # shellcheck source-path=SCRIPTDIR source=lib/vault.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/vault.sh"
 vault_choose_provider
+for tool in $(vault_required_cmds); do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "Falta '$tool'. Use 'nix develop' neste repositório." >&2
+    exit 1
+  }
+done
 vault_open
 trap vault_close EXIT
 

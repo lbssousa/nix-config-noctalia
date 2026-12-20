@@ -7,9 +7,10 @@ o Secure Boot e o TPM2, feitos depois do primeiro boot.
 ## Pré-requisitos
 
 - ISO gráfica ou mínima do NixOS (unstable) num pendrive.
-- As chaves age no `SecretSpec.kdbx` (pasta `KeePass` do Dropbox), gravadas
-  antes (ver [Chaves no cofre](#chaves-no-cofre)) e copiadas para um pendrive
-  ou baixadas do dropbox.com no ambiente live, **ou** a YubiKey (chave SSH residente
+- As chaves age num cofre do SecretSpec, gravadas antes (ver
+  [Chaves no cofre](#chaves-no-cofre)): o `SecretSpec.kdbx` (pasta `KeePass`
+  do Dropbox), copiado para um pendrive ou baixado do dropbox.com no ambiente
+  live, ou notas seguras no Bitwarden; **ou** a YubiKey (chave SSH residente
   para o GitHub e chave GPG para o git-crypt do `nix-keys`).
 - Firmware em modo UEFI, com Secure Boot **desligado** e, de preferência, já
   em **Setup Mode** (chaves de fábrica apagadas) — ver [Secure Boot](#secure-boot).
@@ -17,21 +18,30 @@ o Secure Boot e o TPM2, feitos depois do primeiro boot.
 
 ## Instalação automatizada
 
-### Com o cofre: SecretSpec.kdbx (recomendado)
+### Com o cofre: SecretSpec.kdbx ou Bitwarden (recomendado)
 
 Como o usuário comum (**sem** sudo):
 
 ```bash
 nix-shell -p git --run "git clone https://github.com/lbssousa/nix-config-noctalia /tmp/nix-config-noctalia"
+# KeePass:
 bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh --database /caminho/do/SecretSpec.kdbx
+# ou Bitwarden:
+bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh --provider bitwarden --email voce@exemplo.com
 ```
 
+Sem `--provider` nem `--database`, um diálogo pergunta qual dos dois usar.
 O `install-from-vault.sh` faz o resto:
 
-1. traz `git`, `openssh`, `gum` e `secretspec` via `nix shell`, do `nixpkgs`
-   travado no `flake.lock`;
-2. pede a senha do `SecretSpec.kdbx` (só senha: o provedor `kdbx` do
-   SecretSpec não aceita a YubiKey) e confere se ela abre o cofre;
+1. traz `git`, `openssh`, `gum` e `secretspec` (mais o `bitwarden-cli`, no
+   Bitwarden) via `nix shell`, do `nixpkgs` travado no `flake.lock`;
+2. destrava o cofre:
+   - **kdbx:** pede a senha do `SecretSpec.kdbx` (só senha: o provedor `kdbx`
+     do SecretSpec não aceita a YubiKey) e confere se ela abre o cofre;
+   - **bitwarden:** e-mail, senha mestra e o código OTP da YubiKey (toque
+     **longo**, slot 2). Outro segundo fator: `BW_2FA_METHOD=0` (aplicativo
+     autenticador), `1` (e-mail) ou `none`; servidor próprio ou o
+     bitwarden.eu em `BW_SERVER`;
 3. confere se a `AGE_KEY_SYSTEM` está no cofre;
 4. importa as chaves SSH residentes da YubiKey para o `nix-secrets`
    (`import-ssh-yubikey.sh`; pule com `--no-yubikey-ssh` se outra chave do
@@ -39,8 +49,8 @@ O `install-from-vault.sh` faz o resto:
 5. roda `install.sh --age-keys-from-vault` (que se eleva sozinho);
 6. tranca o cofre ao sair, mesmo em caso de erro.
 
-Sem `--database`, usa `VAULT_KDBX`, depois `~/Dropbox/KeePass/SecretSpec.kdbx`
-se existir, e por fim pergunta. As demais opções do `install.sh` (`--host`,
+No kdbx, sem `--database`, usa `VAULT_KDBX`, depois
+`~/Dropbox/KeePass/SecretSpec.kdbx` se existir, e por fim pergunta. As demais opções do `install.sh` (`--host`,
 `--disk`, `--user`, ...) são repassadas.
 
 Das chaves do perfil `install`, `AGE_KEY_SYSTEM` vai para
@@ -381,22 +391,25 @@ e `ssh.nix`), e ela sai de lá quando o cofre trava.
 O perfil `install` do `secretspec.toml` declara o que a instalação precisa. O
 nome do projeto ali (`lbssousa-nixos`) não é o de um repositório: é o mesmo
 em todas as configurações NixOS (nix-config-noctalia, nix-config-omarchy, ...),
-que leem as mesmas entradas:
+que leem as mesmas entradas, `secretspec/lbssousa-nixos/install/<CHAVE>`,
+em um destes cofres:
 
-entradas do `~/Dropbox/KeePass/SecretSpec.kdbx`, um cofre KeePass só com os
-segredos do `secretspec.toml` e desbloqueado só por senha (o provedor `kdbx`
-do SecretSpec não aceita a YubiKey do cofre pessoal), em
-`secretspec/lbssousa-nixos/install/<CHAVE>`, com o arquivo `keys.txt` inteiro
-no campo Senha.
+- **kdbx:** o `~/Dropbox/KeePass/SecretSpec.kdbx`, um cofre KeePass só com os
+  segredos do `secretspec.toml` e desbloqueado só por senha (o provedor `kdbx`
+  do SecretSpec não aceita a YubiKey do cofre pessoal), com o arquivo
+  `keys.txt` inteiro no campo Senha;
+- **bitwarden:** notas seguras com esses títulos, com o `keys.txt` inteiro no
+  corpo da nota (provedor `bw://?type=securenote&field=notes`).
 
 Migração, uma vez, com o `nix-keys` desbloqueado ao lado deste repositório:
 
 ```bash
 nix develop -c just store-age-keys   # ou: --nix-keys-dir <dir> --database <arquivo.kdbx>
+                                     #  ou: --provider bitwarden [--email <conta>]
 ```
 
-O script pede a senha do cofre como o `install-from-vault.sh` (e o cria, se
-ainda não existir),
+O script destrava o cofre como o `install-from-vault.sh` (o `.kdbx` é criado,
+se ainda não existir),
 grava cada `AGE_KEY_*` declarada a partir do `nix-keys` (`sops/age/keys.txt`
 para o sistema, `sops/age/<login>/keys.txt` para os usuários), lê cada uma de
 volta e mostra a chave pública — confira com os recipients do `.sops.yaml`

@@ -438,13 +438,13 @@ tpm2-revoke:
 
 # Run inside `nix develop`.
 # Copies the age keys from an unlocked nix-keys clone to the installation vault
-# (secretspec "install"): the KeePassXC database.
+# (secretspec "install"): SecretSpec.kdbx or Bitwarden (--provider kdbx|bitwarden).
 [group("secrets")]
 store-age-keys *args:
   bash "{{flake_root}}/scripts/store-age-keys.sh" {{args}}
 
 # CI secrets of lbssousa/noctalia-nix (CACHIX_AUTH_TOKEN, FORKS_TOKEN) from
-# the KeePassXC database; a token missing from the vault is asked once.
+# SecretSpec.kdbx or Bitwarden; a token missing from the vault is asked once.
 [group("secrets")]
 noctalia-nix-secrets *args:
   bash "{{flake_root}}/scripts/noctalia-nix-secrets.sh" {{args}}

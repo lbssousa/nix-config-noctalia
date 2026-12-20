@@ -3,12 +3,15 @@
 # stored in a vault (recommended path in INSTALLATION.md)
 #
 # Wraps every manual step around install.sh:
-#   1. Provides git, openssh, gum and the vault tool (secretspec),
-#      re-running itself inside `nix shell` with the nixpkgs pinned in
-#      flake.lock when any is missing
-#   2. Unlocks the vault: SecretSpec.kdbx (password only; Dropbox, folder
-#      KeePass), copied to the live system (a USB stick, or downloaded from
-#      dropbox.com)
+#   1. Provides git, openssh, gum and the vault tools (secretspec, plus
+#      bitwarden-cli for Bitwarden), re-running itself inside `nix shell` with
+#      the nixpkgs pinned in flake.lock when any is missing
+#   2. Unlocks the vault, either (--provider, else a dialog):
+#        kdbx       SecretSpec.kdbx (password only; Dropbox, folder KeePass),
+#                   copied to the live system (a USB stick, or downloaded
+#                   from dropbox.com)
+#        bitwarden  Bitwarden (bitwarden-cli): e-mail, master password and
+#                   the two-step code (YubiKey OTP by default)
 #   3. Checks that every required key of the secretspec "install" profile is
 #      there
 #   4. Imports the YubiKey resident SSH keys for nix-secrets
@@ -17,12 +20,20 @@
 #   6. Locks the vault on exit, whatever the outcome
 #
 # Usage:
-#   bash scripts/install-from-vault.sh [--database <SecretSpec.kdbx>]
+#   bash scripts/install-from-vault.sh [--provider kdbx|bitwarden]
+#                                      [--database <SecretSpec.kdbx>]
+#                                      [--email <Bitwarden account>]
 #                                      [--no-yubikey-ssh] [install.sh options...]
 #
 # Options:
-#   --database        The SecretSpec database (default: $VAULT_KDBX, else
-#                     ~/Dropbox/KeePass/SecretSpec.kdbx if present, else asks)
+#   --provider        Where the keys are: kdbx or bitwarden (default:
+#                     $VAULT_PROVIDER; kdbx with --database, else a dialog)
+#   --database        The SecretSpec database, implies kdbx (default:
+#                     $VAULT_KDBX, else ~/Dropbox/KeePass/SecretSpec.kdbx if
+#                     present, else asks)
+#   --email           The Bitwarden account (default: $BW_EMAIL, else asks).
+#                     BW_2FA_METHOD (0 app, 1 e-mail, 3 YubiKey OTP, none) and
+#                     BW_SERVER (self-hosted or bitwarden.eu) also apply
 #   --no-yubikey-ssh  Don't import the YubiKey SSH keys (another key in the
 #                     ssh-agent reaches nix-secrets)
 #   Anything else is passed to install.sh (--host, --disk, --user, ...).
@@ -46,6 +57,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --provider)       export VAULT_PROVIDER="$2"; shift 2 ;;
     --database)       export VAULT_KDBX="$2"; shift 2 ;;
+    --email)          export BW_EMAIL="$2"; shift 2 ;;
     --no-yubikey-ssh) OPT_YUBIKEY_SSH=false; shift ;;
     --help | -h)      sed -n '2,/^$/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *)                INSTALL_ARGS+=("$1"); shift ;;
