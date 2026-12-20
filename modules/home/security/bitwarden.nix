@@ -18,7 +18,62 @@
     }:
     let
       cfg = config.my.bitwarden;
-      package = pkgs.bitwarden-desktop;
+
+      # bitwarden-desktop sem o "Process Isolation" do upstream. Ao iniciar, o
+      # app chama PR_SET_DUMPABLE=0 e o /proc/PID/root dele passa a ser do
+      # root; o xdg-desktop-portal, que lê esse caminho para identificar quem
+      # chama, recusa então toda chamada do app ("Portal operation not
+      # allowed: Unable to open /proc/PID/root"): sem o color-scheme do
+      # portal a interface fica sempre clara. O upstream só pula o isolamento
+      # no snap (flatpak/xdg-desktop-portal#785). Aqui o ptrace_scope=1 do
+      # Yama já impede outro processo do usuário de depurá-lo, e o bin/bitwarden
+      # do nixpkgs já zera o core dump (ulimit -c 0).
+      #
+      # Sem recompilar: uma cópia em symlinks do pacote, com o app.asar
+      # trocado por um cuja condição do isolamento vira sempre falsa, num texto
+      # do mesmo tamanho (o cabeçalho do asar guarda tamanhos e offsets; o
+      # Electron não confere a integridade no Linux). O build falha se o
+      # trecho não aparecer exatamente uma vez, como depois de uma atualização
+      # que mude o código.
+      #
+      # O bin/bitwarden também tira o GTK_USE_PORTAL (nixos/desktop/
+      # file-manager.nix), venha o app do serviço, do menu ou do autostart: o
+      # ashpd 0.12 (via oo7) o toma por sandbox e manda o chaveiro para o
+      # portal Secret em vez do Secret Service (oo7-daemon), onde estão as
+      # chaves e de que depende o desbloqueio por polkit.
+      package =
+        let
+          upstream = pkgs.bitwarden-desktop;
+          asar = "opt/Bitwarden/resources/app.asar";
+        in
+        pkgs.runCommand "bitwarden-desktop-${upstream.version}"
+          {
+            nativeBuildInputs = [ pkgs.perl ];
+            inherit (upstream) version meta;
+            passthru.upstream = upstream;
+          }
+          ''
+            cp -rs --no-preserve=mode ${upstream} $out
+
+            rm $out/${asar}
+            perl -0777 -pe '
+              $n = s/if \(!isConfinedSnap\(\)\) \{/if ((0)\/*          *\/) {/g;
+              die "trecho do Process Isolation encontrado $n vez(es), esperado 1\n" if $n != 1;
+            ' ${upstream}/${asar} > $out/${asar}
+            if [ "$(stat -c %s ${upstream}/${asar})" != "$(stat -c %s $out/${asar})" ]; then
+              echo "o app.asar mudou de tamanho" >&2
+              exit 1
+            fi
+
+            rm $out/bin/bitwarden
+            {
+              echo '#! ${pkgs.runtimeShell} -e'
+              echo 'unset GTK_USE_PORTAL'
+              sed -e '1d' -e 's|${upstream}/${asar}|'"$out"'/${asar}|' ${upstream}/bin/bitwarden
+            } > $out/bin/bitwarden
+            chmod +x $out/bin/bitwarden
+            grep -qF "$out/${asar}" $out/bin/bitwarden
+          '';
 
       # Espera a bandeja e o portal (até o timeout) e depois libera o início
       # de qualquer jeito.
@@ -66,12 +121,6 @@
           Service = {
             ExecStartPre = lib.getExe waitForDesktop;
             ExecStart = "${lib.getExe package} --autostart";
-            # O ashpd 0.12 (via oo7) toma GTK_USE_PORTAL=1 (nixos/desktop/
-            # file-manager.nix) por sandbox e manda o chaveiro para o portal
-            # Secret, que recusa o app (ele se faz não-dumpable e o portal não
-            # lê /proc/PID/root). Sem o chaveiro não há desbloqueio por polkit;
-            # fora do portal ele usa o Secret Service (oo7-daemon) direto.
-            UnsetEnvironment = [ "GTK_USE_PORTAL" ];
             TimeoutStartSec = 90;
             Restart = "on-failure";
           };
