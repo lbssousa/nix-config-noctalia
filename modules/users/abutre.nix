@@ -30,11 +30,11 @@
           braveContainers.enable = true;
           # Dropbox na bandeja, com a sessão (sincroniza o cofre do KeePassXC).
           dropbox.enable = true;
-          # Bitwarden ao lado do KeePassXC, como padrão inicial (sobe com a
-          # sessão e abre no Super+Shift+/); troca sem rebuild com
+          # Bitwarden ao lado do KeePassXC; o padrão (o que sobe com a sessão e
+          # abre no Super+Shift+/) é o KeePassXC. Troca sem rebuild com
           # `password-manager set keepassxc|bitwarden`.
           bitwarden.enable = true;
-          passwordManager.default = "bitwarden";
+          passwordManager.default = "keepassxc";
         };
 
         programs = {
