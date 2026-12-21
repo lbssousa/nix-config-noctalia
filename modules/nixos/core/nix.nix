@@ -63,11 +63,16 @@
               # Família Noctalia com os patches dos forks, compilada e publicada
               # pelo CI do noctalia-nix (README, "Cache binário").
               "https://lbssousa-noctalia.cachix.org"
+              # TeX Live do texlive-nix, compilado e publicado pelo CI dele. O
+              # nixConfig de um input não vale nos flakes que o usam (ex.:
+              # laudis-canticum), então o cache precisa estar aqui.
+              "https://lbssousa-texlive.cachix.org"
             ];
             trusted-public-keys = [
               "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
               "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
               "lbssousa-noctalia.cachix.org-1:pzuER80zi7qmrqjkVy/2sifDJogy+QR9F9z/p4CBjF4="
+              "lbssousa-texlive.cachix.org-1:uRToqIsCIAfEOw+7I9q2CGyL5BOLJTFtBf1bJR/ut9Q="
             ];
           };
           gc = {
