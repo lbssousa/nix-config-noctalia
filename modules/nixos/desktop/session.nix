@@ -42,6 +42,16 @@
         };
       };
 
+      # Botão power: o logind desligaria direto (o padrão é poweroff e ninguém
+      # na sessão segura o inhibitor handle-power-key). Ignorado aqui, a tecla
+      # XF86PowerOff chega ao compositor, que abre o menu de saída da Noctalia
+      # (home/desktop/umbriel.nix). Segurar o botão ainda desliga, como reserva
+      # caso a sessão gráfica não responda.
+      services.logind.settings.Login = {
+        HandlePowerKey = "ignore";
+        HandlePowerKeyLongPress = "poweroff";
+      };
+
       hardware.bluetooth.powerOnBoot = true;
 
       xdg.portal = {
