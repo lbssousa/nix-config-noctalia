@@ -49,7 +49,9 @@
           keybind = control+insert=copy_to_clipboard
           keybind = shift+enter=csi:13;2u
           keybind = alt+shift+enter=csi:13;4u
-          mouse-scroll-multiplier = 0.95
+          # Touchpad (precision) e roda do mouse (discrete), ambos acima do
+          # padrão do Ghostty (1 e 3).
+          mouse-scroll-multiplier = precision:2,discrete:5
         ''
         + lib.optionalString glassy ''
 
@@ -69,6 +71,9 @@
           hide_window_decorations yes
           confirm_os_window_close 0
           enable_audio_bell no
+          # Padrões do kitty: 5 (roda do mouse) e 1 (touchpad).
+          wheel_scroll_multiplier 8.0
+          touch_scroll_multiplier 2.0
         ''
         + lib.optionalString glassy ''
           background_opacity 0.65
@@ -90,7 +95,7 @@
 
           [scrollback]
           lines=10000
-          multiplier=7.0
+          multiplier=10.0
 
           [cursor]
           style=block
