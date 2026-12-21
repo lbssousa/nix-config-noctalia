@@ -148,7 +148,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   Ainda fora do nixpkgs, vem do flake do próprio projeto
   (`github:noctalia-dev/luciole`), compilado no [cache binário](#cache-binário),
   e segue as cores da Noctalia pelo template que vem no pacote.
-- **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Sem Flatpak: os dados que estavam em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
+- **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`). Sem Flatpak: os dados que estavam em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
 - **cpak** ([cpak.it](https://cpak.it)): aplicativos de imagens OCI em sandbox
   rootless (namespaces, seccomp, Landlock), com integração ao desktop. Vem do
   flake do próprio projeto (`github:Containerpak/cpak/v2`, `services.cpak`),
