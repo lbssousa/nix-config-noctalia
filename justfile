@@ -74,6 +74,7 @@ _has_home:
   [[ "$(nix eval --raw "{{flake_root}}#homeConfigurations" \
     --apply "c: if builtins.hasAttr \"$name\" c then \"yes\" else \"no\"" 2>/dev/null)" == yes ]]
 
+[default]
 default:
   @just --justfile "{{justfile_file}}" --list --unsorted
 
