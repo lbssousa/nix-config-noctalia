@@ -1,12 +1,13 @@
 # Wallpapers em ~/Imagens/Wallpapers:
 #   bluefin/, omadwaita/ — importados do Omarchy (assets/wallpapers);
-#   nixos/day|night/     — o padrão do NixOS no GNOME (simple-blue no modo
-#                          claro, simple-dark-gray no escuro);
+#   nixos/day|night/     — o padrão do NixOS no GNOME (simple-blue de dia,
+#                          simple-dark-gray à noite);
 #   dinamicos/<conjunto>/ — wallpapers dinâmicos do GNOME, por horário do dia
 #                          (pacote dynamic-wallpapers).
 # Os pares day/night e os dinâmicos são mantidos pelo
-# noctalia-dynamic-wallpaper (desktop/noctalia.nix): basta escolher no painel
-# qualquer imagem de um conjunto.
+# noctalia-dynamic-wallpaper (desktop/noctalia.nix), todos pelo nascer e pôr
+# do sol da localização da Noctalia: basta escolher no painel qualquer imagem
+# de um conjunto.
 _: {
   flake.modules.homeManager.wallpapers =
     {

@@ -107,10 +107,12 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 - **Wallpapers** em `~/Imagens/Wallpapers`, com troca automática pelo
   `noctalia-dynamic-wallpaper` (hooks da Noctalia e timer de 5 minutos). Basta
   escolher no painel uma imagem do conjunto, por monitor; imagens fora deles
-  ficam fixas.
-  - `bluefin/`: pelo modo claro/escuro e pelo mês. É o padrão.
-  - `nixos/`: o padrão do NixOS no GNOME, `simple-blue` no claro e
-    `simple-dark-gray` no escuro.
+  ficam fixas. Todos os conjuntos seguem o nascer e o pôr do sol da
+  localização da Noctalia: os pares `day/`/`night/` trocam neles, e as agendas
+  dos dinâmicos (feitas para sol às 06:00 e às 18:00) são esticadas para eles.
+  - `bluefin/`: de dia e de noite, e pelo mês. É o padrão.
+  - `nixos/`: o padrão do NixOS no GNOME, `simple-blue` de dia e
+    `simple-dark-gray` à noite.
   - `dinamicos/`: 149 wallpapers dinâmicos do GNOME, por horário do dia, de
     [Chillsmeit/linux-dynamic-wallpapers](https://github.com/Chillsmeit/linux-dynamic-wallpapers)
     (fork de [saint-13/Linux_Dynamic_Wallpapers](https://github.com/saint-13/Linux_Dynamic_Wallpapers)

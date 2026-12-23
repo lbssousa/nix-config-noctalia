@@ -52,9 +52,10 @@
         systemctl --user set-environment XCURSOR_THEME="$theme" || true
       '';
 
-      # Wallpapers dinâmicos (desktop/wallpapers.nix): pares day/night pelo
-      # modo claro/escuro (o bluefin também pelo mês) e os do GNOME pelo
-      # horário. O conjunto é o da imagem escolhida no painel, por monitor.
+      # Wallpapers dinâmicos (desktop/wallpapers.nix): pares day/night e os do
+      # GNOME, todos pelo horário do nascer e do pôr do sol da localização da
+      # Noctalia (o bluefin também pelo mês). O conjunto é o da imagem
+      # escolhida no painel, por monitor.
       dynamicWallpaper = pkgs.writers.writePython3Bin "noctalia-dynamic-wallpaper" {
         flakeIgnore = [ "E501" ];
         makeWrapperArgs = [
@@ -68,9 +69,8 @@
       } (builtins.readFile ../../packages/_dynamic-wallpapers/noctalia-dynamic-wallpaper.py);
       dynamicWallpaperExe = lib.getExe dynamicWallpaper;
 
-      # Hook de troca de modo claro/escuro (e de início da shell): wallpaper e
-      # cursor do período.
-      themeModeSync = pkgs.writeShellScript "noctalia-theme-mode-sync" ''
+      # Hook de início da shell: cursor do modo e wallpaper do horário.
+      startedSync = pkgs.writeShellScript "noctalia-started-sync" ''
         ${cursorModeSync} || true
         exec ${dynamicWallpaperExe}
       '';
@@ -88,8 +88,8 @@
         name: _: lib.nameValuePair "noctalia/palettes/${name}" { source = "${omarchyPalettes}/${name}"; }
       ) (builtins.readDir omarchyPalettes);
 
-      # A cada 5 minutos: os horários dos dinâmicos e a virada do mês do
-      # bluefin. Sem conjunto dinâmico ativo, não muda nada.
+      # A cada 5 minutos: nascer e pôr do sol, os horários dos dinâmicos e a
+      # virada do mês do bluefin. Sem conjunto dinâmico ativo, não muda nada.
       systemd.user = {
         services.noctalia-dynamic-wallpaper = {
           Unit = {
@@ -162,17 +162,17 @@
 
           # Uma pasta só nos dois modos: o painel não sai dela, e os conjuntos
           # (bluefin, nixos, dinamicos/...) precisam ficar à vista. A troca
-          # day/night é do noctalia-dynamic-wallpaper.
+          # day/night é do noctalia-dynamic-wallpaper, pelo nascer e pôr do sol.
           wallpaper = {
             directory = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers";
             default.path = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers/bluefin/night/01-bluefin.jpg";
           };
 
-          # Wallpapers dinâmicos: no início, na troca de modo e quando se
-          # escolhe uma imagem (já entra a do horário ou do modo).
+          # Wallpapers dinâmicos: no início e quando se escolhe uma imagem (já
+          # entra a do horário). Na troca de modo, só o cursor.
           hooks = {
-            theme_mode_changed = "${themeModeSync}";
-            started = "${themeModeSync}";
+            theme_mode_changed = "${cursorModeSync}";
+            started = "${startedSync}";
             wallpaper_changed = dynamicWallpaperExe;
           };
 
