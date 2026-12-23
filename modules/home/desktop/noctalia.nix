@@ -69,8 +69,9 @@
       } (builtins.readFile ../../packages/_dynamic-wallpapers/noctalia-dynamic-wallpaper.py);
       dynamicWallpaperExe = lib.getExe dynamicWallpaper;
 
-      # Hook de início da shell: cursor do modo e wallpaper do horário.
-      startedSync = pkgs.writeShellScript "noctalia-started-sync" ''
+      # Hooks de início e de troca de modo: cursor do modo e wallpaper do
+      # horário (na troca automática, a imagem noturna entra junto).
+      modeSync = pkgs.writeShellScript "noctalia-mode-sync" ''
         ${cursorModeSync} || true
         exec ${dynamicWallpaperExe}
       '';
@@ -88,8 +89,9 @@
         name: _: lib.nameValuePair "noctalia/palettes/${name}" { source = "${omarchyPalettes}/${name}"; }
       ) (builtins.readDir omarchyPalettes);
 
-      # A cada 5 minutos: nascer e pôr do sol, os horários dos dinâmicos e a
-      # virada do mês do bluefin. Sem conjunto dinâmico ativo, não muda nada.
+      # A cada 5 minutos: os horários dos dinâmicos e a virada do mês do
+      # bluefin (nascer e pôr do sol vêm na hora, pelo hook
+      # theme_mode_changed). Sem conjunto dinâmico ativo, não muda nada.
       systemd.user = {
         services.noctalia-dynamic-wallpaper = {
           Unit = {
@@ -168,11 +170,12 @@
             default.path = lib.mkDefault "${config.xdg.userDirs.pictures}/Wallpapers/bluefin/night/01-bluefin.jpg";
           };
 
-          # Wallpapers dinâmicos: no início e quando se escolhe uma imagem (já
-          # entra a do horário). Na troca de modo, só o cursor.
+          # Wallpapers dinâmicos: no início, na troca de modo (o pôr e o
+          # nascer do sol no modo automático) e quando se escolhe uma imagem
+          # (já entra a do horário).
           hooks = {
-            theme_mode_changed = "${cursorModeSync}";
-            started = "${startedSync}";
+            theme_mode_changed = "${modeSync}";
+            started = "${modeSync}";
             wallpaper_changed = dynamicWallpaperExe;
           };
 

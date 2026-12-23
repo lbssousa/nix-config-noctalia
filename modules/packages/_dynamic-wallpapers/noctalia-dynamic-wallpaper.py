@@ -9,11 +9,14 @@ escolher qualquer imagem do conjunto no painel de wallpapers:
   <Wallpapers>/.../<conjunto>/<imagem> com .schedule.json na pasta
       wallpaper do GNOME por horário do dia (gnome-xml-to-schedule.py).
 
-Os dois seguem a mesma regra: um dia solar. As agendas do GNOME supõem o sol
-nascendo às 06:00 e se pondo às 18:00 (o par day/night é a agenda mais
-simples: day das 06:00 às 18:00, night das 18:00 às 06:00), e o horário
-real é esticado para elas: do nascer ao pôr do sol de hoje no lugar das
-06:00–18:00, e a noite, entre um pôr e o nascer seguinte, no das 18:00–06:00.
+Os dois seguem a mesma regra: um dia solar. Em cada agenda, a troca de imagem
+mais próxima das 18:00 é o pôr do sol e a mais próxima das 06:00, o nascer
+(o par day/night é a agenda mais simples: day das 06:00 às 18:00, night das
+18:00 às 06:00), e o horário real é esticado para elas: do nascer ao pôr do
+sol de hoje no lugar do dia da agenda, e a noite, entre um pôr e o nascer
+seguinte, no da noite. Assim a imagem noturna entra no pôr do sol, junto com
+o modo escuro automático da Noctalia (que também roda este script na troca,
+e cujo modo vale nos minutos em volta dela).
 Nascer e pôr do sol vêm da localização da Noctalia (location.json no cache
 dela, a mesma do modo automático claro/escuro e da luz noturna); sem ela, ou
 em dias sem nascer ou pôr do sol (perto dos polos), vale o relógio.
@@ -41,6 +44,8 @@ MONTHLY = {"bluefin": "{month}-bluefin.jpg"}
 DAY = timedelta(days=1)
 NOMINAL_SUNRISE = timedelta(hours=6)
 NOMINAL_SUNSET = timedelta(hours=18)
+# Até onde, antes ou depois do nascer e do pôr do sol, vale o modo da shell.
+SNAP = timedelta(minutes=15)
 
 
 def msg(*args):
@@ -89,41 +94,98 @@ def sun_event(day, lat, lon, rising):
     return local + (day - local.date())
 
 
-def solar_clock(now):
-    """O horário da agenda nominal (sol às 06:00 e às 18:00) para `now`."""
+def sun_events(now):
+    """Nascer e pôr do sol em volta de `now`: (pôr de ontem, nascer, pôr,
+    nascer de amanhã); None sem localização ou sem nascer e pôr hoje."""
     loc = location()
     if loc is None:
-        return now
+        return None
     today = now.date()
+    rise, set_ = sun_event(today, *loc, True), sun_event(today, *loc, False)
+    prev_set = sun_event(today - DAY, *loc, False)
+    next_rise = sun_event(today + DAY, *loc, True)
+    if None in (prev_set, rise, set_, next_rise) or not prev_set < rise < set_ < next_rise:
+        return None
+    return prev_set, rise, set_, next_rise
 
-    def events(day):
-        return sun_event(day, *loc, True), sun_event(day, *loc, False)
 
-    rise, set_ = events(today)
-    if rise is None or set_ is None or not rise < set_:
+def follow_shell(now, sun, mode):
+    """`now` ajustado ao modo claro/escuro resolvido pela Noctalia.
+
+    No modo automático, a shell troca no nascer e no pôr do sol pelo cálculo
+    dela, que pode diferir do daqui por alguns segundos: perto desses
+    instantes, vale o lado em que a shell está (o hook theme_mode_changed
+    roda este script logo depois da troca).
+    """
+    if mode not in ("light", "dark"):
         return now
-    midnight = datetime.combine(today, time())
+    _, rise, set_, _ = sun
+    for event, after in ((rise, "light"), (set_, "dark")):
+        if event - SNAP <= now < event and mode == after:
+            return event + timedelta(seconds=1)
+        if event <= now < event + SNAP and mode != after:
+            return event - timedelta(seconds=1)
+    return now
+
+
+def solar_clock(now, sun, rise_nom, set_nom):
+    """O horário da agenda para `now`, com o nascer em `rise_nom` e o pôr do
+    sol em `set_nom` (horas do dia na agenda)."""
+    prev_set, rise, set_, next_rise = sun
+    midnight = datetime.combine(now.date(), time())
+    night = DAY - set_nom + rise_nom
     if rise <= now < set_:
-        frac = (now - rise) / (set_ - rise)
-        nominal = NOMINAL_SUNRISE + frac * (NOMINAL_SUNSET - NOMINAL_SUNRISE)
+        nominal = rise_nom + (now - rise) / (set_ - rise) * (set_nom - rise_nom)
     elif now >= set_:
-        next_rise = events(today + DAY)[0]
-        if next_rise is None:
-            return now
-        frac = (now - set_) / (next_rise - set_)
-        nominal = NOMINAL_SUNSET + frac * (DAY - NOMINAL_SUNSET + NOMINAL_SUNRISE)
+        nominal = set_nom + (now - set_) / (next_rise - set_) * night
     else:
-        prev_set = events(today - DAY)[1]
-        if prev_set is None:
-            return now
-        frac = (now - prev_set) / (rise - prev_set)
-        nominal = NOMINAL_SUNSET - DAY + frac * (DAY - NOMINAL_SUNSET + NOMINAL_SUNRISE)
+        nominal = set_nom - DAY + (now - prev_set) / (rise - prev_set) * night
     return midnight + nominal
 
 
-def scheduled(folder, sched, now, solar_now):
+def switches(sched):
+    """Horas do dia (na agenda) em que a imagem mostrada muda."""
     start = datetime.fromisoformat(sched["start"])
-    clock = solar_now if sched["cycle"] == DAY.total_seconds() else now
+    t = timedelta(hours=start.hour, minutes=start.minute, seconds=start.second)
+    shown = []
+    for slot in sched["slots"]:
+        dur = timedelta(seconds=slot["duration"])
+        if "file" in slot:
+            shown.append((t, slot["file"]))
+        else:
+            # Transição: a imagem de destino entra na metade (como em scheduled).
+            shown.append((t, slot["from"]))
+            shown.append((t + dur / 2, slot["to"]))
+        t += dur
+    return [
+        when % DAY
+        for (when, file), (_, before) in zip(shown, shown[-1:] + shown[:-1])
+        if file != before
+    ]
+
+
+def anchors(sched):
+    """Nascer e pôr do sol da agenda: as trocas de imagem mais próximas das
+    06:00 e das 18:00, que caem no nascer e no pôr do sol reais. Num par de
+    imagens, são a troca para a noturna e a volta para a diurna."""
+
+    def nearest(points, target):
+        return min(points, key=lambda p: min(abs(p - target), DAY - abs(p - target)))
+
+    points = switches(sched)
+    if len(points) >= 2:
+        set_nom = nearest(points, NOMINAL_SUNSET)
+        rise_nom = nearest([p for p in points if p != set_nom], NOMINAL_SUNRISE)
+        if rise_nom < set_nom:
+            return rise_nom, set_nom
+    return NOMINAL_SUNRISE, NOMINAL_SUNSET
+
+
+def scheduled(folder, sched, now, sun):
+    start = datetime.fromisoformat(sched["start"])
+    clock = now
+    if sched["cycle"] == DAY.total_seconds() and sun is not None:
+        clock = solar_clock(now, sun, *anchors(sched))
     offset = (clock - start).total_seconds() % sched["cycle"]
     for slot in sched["slots"]:
         if offset < slot["duration"]:
@@ -157,7 +219,7 @@ def relative_to_root(path):
     return None
 
 
-def target_for(current, now, solar_now):
+def target_for(current, now, sun):
     path = Path(current)
     rel = relative_to_root(path)
     if rel is None or len(rel.parts) < 2:
@@ -177,7 +239,7 @@ def target_for(current, now, solar_now):
                 sched = json.load(f)
         except FileNotFoundError:
             return None
-    candidate = scheduled(folder, sched, now, solar_now)
+    candidate = scheduled(folder, sched, now, sun)
     return candidate if candidate is not None and candidate.is_file() else None
 
 
@@ -193,18 +255,28 @@ def connectors():
     return found
 
 
+def shell_mode():
+    """Modo resolvido da Noctalia, se ela o escolhe pelo horário (auto)."""
+    configured = os.environ.get("NOCTALIA_THEME_MODE_CONFIGURED") or msg("config-get", "theme.mode")
+    if configured is None or configured.strip("'\"") != "auto":
+        return None
+    return os.environ.get("NOCTALIA_THEME_MODE") or msg("theme-mode-get")
+
+
 def sync():
     now = datetime.now()
-    solar_now = None
+    sun = False
     # O padrão e, por cima, cada monitor conectado: um wallpaper por monitor
     # ([wallpaper.monitors.<conector>] no estado da Noctalia) vence o padrão.
     for target in [[]] + [[c] for c in connectors()]:
         current = msg("wallpaper-get", *target)
         if not current or current.startswith("color:"):
             continue
-        if solar_now is None:
-            solar_now = solar_clock(now)
-        wanted = target_for(current, now, solar_now)
+        if sun is False:
+            sun = sun_events(now)
+            if sun is not None:
+                now = follow_shell(now, sun, shell_mode())
+        wanted = target_for(current, now, sun)
         if wanted is not None and str(wanted) != current:
             msg("wallpaper-set", *target, str(wanted))
 
