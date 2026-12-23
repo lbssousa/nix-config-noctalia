@@ -38,6 +38,8 @@
           # `password-manager set keepassxc|bitwarden`.
           bitwarden.enable = true;
           passwordManager.default = "keepassxc";
+          # Rádios do mundo todo na Noctalia (plugin World Radio, na barra).
+          worldRadio.enable = true;
         };
 
         programs = {

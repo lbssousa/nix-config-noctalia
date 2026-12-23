@@ -254,20 +254,26 @@
             # "usage": limites dos planos de IA (headroom; widget.usage abaixo),
             # com um respiro antes das impressoras e dos ícones do sistema,
             # todos soltos, sem cápsulas agrupadas.
-            end = lib.mkDefault [
-              "tray"
-              "spacer-tray"
-              "usage"
-              "spacer-headroom-right"
-              "andrewdems/printers:printer"
-              "nightlight"
-              "caffeine"
-              "bluetooth"
-              "network"
-              "volume"
-              "battery"
-              "session"
-            ];
+            end = lib.mkDefault (
+              [
+                "tray"
+                "spacer-tray"
+                "usage"
+                "spacer-headroom-right"
+              ]
+              # Rádio (desktop/world-radio.nix): abre o painel das estações.
+              ++ lib.optional config.my.worldRadio.enable "nilsonlinux/world-radio:radio"
+              ++ [
+                "andrewdems/printers:printer"
+                "nightlight"
+                "caffeine"
+                "bluetooth"
+                "network"
+                "volume"
+                "battery"
+                "session"
+              ]
+            );
             capsule_group = lib.mkDefault [ ];
           };
 
@@ -355,30 +361,34 @@
                 enabled = true;
               }
             ];
-            enabled = lib.mkDefault [
-              # Oficiais
-              "noctalia/screen_recorder"
-              "noctalia/timer"
-              "noctalia/umbriel-companion"
-              # Captura, cor, OCR e emoji (menu de captura do Omarchy)
-              "alexander/screen-toolkit"
-              "liamwh/emoji-picker"
-              "samuelskovbakke/calculator-plus"
-              # Temas (menu de temas do Omarchy)
-              "theblackdon/theme-switcher"
-              # Sistema
-              "mindnbytes/nix-status"
-              "knyrps/nix-search"
-              "muhammadessam/umbriel-monitor-control"
-              "andrewdems/printers"
-              # Agentes de IA e terminal
-              # Limites dos planos do Claude Code, do Codex e do Antigravity
-              "ayagmar/headroom"
-              "weinguyen/opencode-companion"
-              "hy4ri/herdr"
-              "notfinaldev/agentik"
-              "miguelfm/ai-triage"
-            ];
+            enabled = lib.mkDefault (
+              [
+                # Oficiais
+                "noctalia/screen_recorder"
+                "noctalia/timer"
+                "noctalia/umbriel-companion"
+                # Captura, cor, OCR e emoji (menu de captura do Omarchy)
+                "alexander/screen-toolkit"
+                "liamwh/emoji-picker"
+                "samuelskovbakke/calculator-plus"
+                # Temas (menu de temas do Omarchy)
+                "theblackdon/theme-switcher"
+                # Sistema
+                "mindnbytes/nix-status"
+                "knyrps/nix-search"
+                "muhammadessam/umbriel-monitor-control"
+                "andrewdems/printers"
+                # Agentes de IA e terminal
+                # Limites dos planos do Claude Code, do Codex e do Antigravity
+                "ayagmar/headroom"
+                "weinguyen/opencode-companion"
+                "hy4ri/herdr"
+                "notfinaldev/agentik"
+                "miguelfm/ai-triage"
+              ]
+              # Rádios do mundo todo, por usuário (desktop/world-radio.nix).
+              ++ lib.optional config.my.worldRadio.enable "nilsonlinux/world-radio"
+            );
           };
 
           # Logos coloridos pela paleta da shell no status do NixOS.
