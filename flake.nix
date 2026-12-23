@@ -57,6 +57,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Superwhisper (superwhisper.com): ditado por voz, empacotado pelo próprio
+    # projeto, com o módulo home-manager dele (desktop/superwhisper.nix).
+    superwhisper = {
+      url = "github:superultrainc/superwhisper-linux-releases";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Repositórios de plugins da Noctalia, fixados no flake.lock e expostos à
     # shell como fontes "path" (somente leitura, sem git em tempo de execução).
     noctalia-plugins-official = {

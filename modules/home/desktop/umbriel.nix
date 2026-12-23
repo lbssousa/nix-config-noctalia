@@ -283,14 +283,17 @@
           "XF86AudioNext" = locked (noctalia "media next");
           "XF86AudioPrev" = locked (noctalia "media previous");
 
-          # Ditado (voxtype.nix), digitado na janela em foco: um toque começa e
-          # outro termina, ou fala-se segurando o Ctrl direito. No Omarchy a
-          # tecla é o Alt direito, que no ABNT2 é o AltGr.
-          "Mod+Ctrl+X" = once "spawn voxtype record toggle";
-          "Alt+Space" = once "spawn voxtype record toggle";
-          "Control_R" = once "spawn voxtype record start" // {
-            release = "spawn voxtype record stop";
+          # Ditado (superwhisper.nix), colado na janela em foco: um toque
+          # começa e outro termina, ou fala-se segurando o Ctrl direito. No
+          # Omarchy a tecla é o Alt direito, que no ABNT2 é o AltGr.
+          "Mod+Ctrl+X" = once "spawn superwhisper record";
+          "Alt+Space" = once "spawn superwhisper record";
+          "Control_R" = once "spawn superwhisper start" // {
+            release = "spawn superwhisper stop";
           };
+          # Descarta o ditado em andamento (o Escape do Superwhisper depende do
+          # portal GlobalShortcuts, que o Umbriel não tem; superwhisper.nix).
+          "Mod+Ctrl+Escape" = once "spawn superwhisper cancel";
         }
         // workspaceBinds;
 
