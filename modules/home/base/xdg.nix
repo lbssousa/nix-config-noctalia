@@ -32,6 +32,8 @@
           desktop = "google-chrome.desktop";
           command = "google-chrome-stable";
           privateFlag = "--incognito";
+          # Passa a linha de comando ao Chrome aberto (home/desktop/chrome.nix).
+          handoff = "chrome-handoff";
         };
         firefox = {
           appId = "firefox";

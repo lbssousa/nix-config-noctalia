@@ -20,8 +20,16 @@
       # junto com o terminal. Sem o gerenciador do usuário (ex.: SSH), abre
       # direto.
       browser = config.my.browserApp;
+      # Com o navegador aberto, o handoff entrega a linha de comando a ele,
+      # sem unidade nem processo novos.
       browserOpen = pkgs.writeShellScriptBin "browser-open" ''
-        uuid=$(</proc/sys/kernel/random/uuid)
+        ${
+          lib.optionalString (browser ? handoff) ''
+            if ${lib.escapeShellArg browser.handoff} "$@" 2>/dev/null; then
+              exit 0
+            fi
+          ''
+        }uuid=$(</proc/sys/kernel/random/uuid)
         activation=()
         if [ -n "''${XDG_ACTIVATION_TOKEN:-}" ]; then
           activation=(-E XDG_ACTIVATION_TOKEN -E DESKTOP_STARTUP_ID="$XDG_ACTIVATION_TOKEN")

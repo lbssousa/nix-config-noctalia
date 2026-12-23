@@ -8,7 +8,9 @@
 #    desativá-la, não removê-la); o native messaging com o app vem de
 #    home/security/keepassxc.nix. As demais extensões vêm da sincronização de
 #    cada usuário;
-#  - sem o aviso de navegador padrão;
+#  - sem o aviso de navegador padrão, as abas promocionais, os avisos do
+#    Privacy Sandbox e o relatório de métricas (como no Omarchy: a primeira
+#    abertura vai direto para a janela do navegador);
 #  - os web apps de my.chrome.webapps instalados como PWAs
 #    (WebAppInstallForceList) em todo perfil. Sites que só mostram o manifest
 #    com login (Fotos, Contatos) entram como atalho até o login, e o Chrome
@@ -20,7 +22,8 @@
 # Preferências iniciais (initial_preferences, que o Chrome só lê ao lado do
 # binário, por isso dentro do pacote): valem para perfis novos, e o usuário
 # muda em Configurações > Aparência. Barra de título e bordas do sistema (as
-# do Umbriel), no lugar das desenhadas pelo Chrome.
+# do Umbriel), no lugar das desenhadas pelo Chrome; modo claro/escuro do
+# sistema (o da Noctalia); sem a tela de primeira execução e os termos de uso.
 #
 # Cores da Noctalia: como no Brave (nixos/desktop/brave.nix), o template
 # "chromium-based" da comunidade grava BrowserThemeColor em
@@ -42,7 +45,19 @@
 
       initialPreferences = pkgs.writeText "initial_preferences" (
         builtins.toJSON {
-          browser.custom_chrome_frame = false;
+          distribution = {
+            skip_first_run_ui = true;
+            require_eula = false;
+            suppress_first_run_default_browser_prompt = true;
+          };
+          browser = {
+            custom_chrome_frame = false;
+            # 0: o do sistema.
+            theme = {
+              color_scheme = 0;
+              color_scheme2 = 0;
+            };
+          };
         }
       );
       package = pkgs.google-chrome.overrideAttrs (old: {
@@ -52,73 +67,89 @@
       });
     in
     {
-      options.my.chrome.themeOwner = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = config.my.brave.themeOwner;
-        defaultText = lib.literalExpression "config.my.brave.themeOwner";
-        description = ''
-          Usuário cuja paleta da Noctalia colore o Chrome de todos
-          (BrowserThemeColor); null desliga.
-        '';
-      };
+      options.my.chrome = {
+        package = lib.mkOption {
+          type = lib.types.package;
+          readOnly = true;
+          internal = true;
+          default = package;
+          description = "O Chrome do sistema, com as preferências iniciais.";
+        };
 
-      options.my.chrome.webapps = lib.mkOption {
-        description = ''
-          PWAs instalados no Chrome de todos os usuários (WebAppInstallForceList).
-          `webapp <id>` abre cada um, para quem tem my.webappBrowser = "chrome".
-        '';
-        type = lib.types.attrsOf (
-          lib.types.submodule {
-            options = {
-              name = lib.mkOption { type = lib.types.str; };
-              url = lib.mkOption {
-                type = lib.types.str;
-                description = ''
-                  URL de instalação: o Chrome instala o PWA do manifest que a
-                  página declara, e o webapp acha o PWA instalado por ela.
-                '';
+        themeOwner = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = config.my.brave.themeOwner;
+          defaultText = lib.literalExpression "config.my.brave.themeOwner";
+          description = ''
+            Usuário cuja paleta da Noctalia colore o Chrome de todos
+            (BrowserThemeColor); null desliga.
+          '';
+        };
+
+        webapps = lib.mkOption {
+          description = ''
+            PWAs instalados no Chrome de todos os usuários (WebAppInstallForceList).
+            `webapp <id>` abre cada um, para quem tem my.webappBrowser = "chrome".
+          '';
+          type = lib.types.attrsOf (
+            lib.types.submodule {
+              options = {
+                name = lib.mkOption { type = lib.types.str; };
+                url = lib.mkOption {
+                  type = lib.types.str;
+                  description = ''
+                    URL de instalação: o Chrome instala o PWA do manifest que a
+                    página declara, e o webapp acha o PWA instalado por ela.
+                  '';
+                };
               };
+            }
+          );
+          # Os mesmos ids de my.firefox.webapps: os atalhos do Umbriel servem aos dois.
+          default = {
+            whatsapp = {
+              name = "WhatsApp";
+              url = "https://web.whatsapp.com/";
             };
-          }
-        );
-        # Os mesmos ids de my.firefox.webapps: os atalhos do Umbriel servem aos dois.
-        default = {
-          whatsapp = {
-            name = "WhatsApp";
-            url = "https://web.whatsapp.com/";
-          };
-          youtube = {
-            name = "YouTube";
-            url = "https://www.youtube.com/";
-          };
-          google-maps = {
-            name = "Google Maps";
-            url = "https://www.google.com/maps";
-          };
-          google-photos = {
-            name = "Google Photos";
-            url = "https://photos.google.com/";
-          };
-          google-messages = {
-            name = "Google Messages";
-            url = "https://messages.google.com/web";
-          };
-          google-contacts = {
-            name = "Google Contacts";
-            url = "https://contacts.google.com/";
-          };
-          teams = {
-            name = "Microsoft Teams";
-            url = "https://teams.cloud.microsoft/";
+            youtube = {
+              name = "YouTube";
+              url = "https://www.youtube.com/";
+            };
+            google-maps = {
+              name = "Google Maps";
+              url = "https://www.google.com/maps";
+            };
+            google-photos = {
+              name = "Google Photos";
+              url = "https://photos.google.com/";
+            };
+            google-messages = {
+              name = "Google Messages";
+              url = "https://messages.google.com/web";
+            };
+            google-contacts = {
+              name = "Google Contacts";
+              url = "https://contacts.google.com/";
+            };
+            teams = {
+              name = "Microsoft Teams";
+              url = "https://teams.cloud.microsoft/";
+            };
           };
         };
       };
 
       config = {
-        environment.systemPackages = [ package ];
+        environment.systemPackages = [ cfg.package ];
 
         environment.etc."${policyDir}/nix.json".text = builtins.toJSON {
           DefaultBrowserSettingEnabled = false;
+          MetricsReportingEnabled = false;
+          PromotionalTabsEnabled = false;
+          PrivacySandboxPromptEnabled = false;
+          PrivacySandboxAdTopicsEnabled = false;
+          PrivacySandboxSiteEnabledAdsEnabled = false;
+          PrivacySandboxAdMeasurementEnabled = false;
           ExtensionSettings.${keepassxcBrowser} = {
             installation_mode = "normal_installed";
             update_url = "https://clients2.google.com/service/update2/crx";

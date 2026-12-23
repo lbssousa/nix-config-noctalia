@@ -3,6 +3,9 @@
   chrome-webapps launch <id>  abre o PWA (ou, se ainda não estiver instalado,
                               o site numa janela de app)
   chrome-webapps list         web apps declarados e o app id de cada um
+  chrome-webapps hide         oculta do menu os PWAs da política nos outros
+                              perfis (a política vale para todos, e o Chrome
+                              não deixa desinstalá-los)
 
 Os PWAs vêm da política WebAppInstallForceList (nixos/desktop/chrome.nix). O
 app id que o Chrome dá a cada um sai do manifest do site (que muda com o
@@ -30,8 +33,6 @@ def xdg(var, default):
 
 
 PROFILE = CONFIG["profile"]
-PROFILE_DIR = os.path.join(CONFIG["userDataDir"], PROFILE)
-REGISTRY = os.path.join(PROFILE_DIR, "Sync Data", "LevelDB")
 APPS_DIR = os.path.join(xdg("XDG_DATA_HOME", ".local/share"), "applications")
 CACHE = os.path.join(xdg("XDG_CACHE_HOME", ".cache"), "chrome-webapps.json")
 # Chave de cada web app no registro: o prefixo e o app id (32 letras a-p).
@@ -43,21 +44,26 @@ def log(msg):
     print(f"chrome-webapps: {msg}", file=sys.stderr)
 
 
-def installed(app_id):
-    """O PWA tem o lançador que o Chrome cria em ~/.local/share/applications."""
-    return os.path.exists(os.path.join(APPS_DIR, f"chrome-{app_id}-{PROFILE}.desktop"))
+def launcher(app_id, profile=PROFILE):
+    """O lançador que o Chrome cria em ~/.local/share/applications."""
+    return os.path.join(APPS_DIR, f"chrome-{app_id}-{profile.replace(' ', '_')}.desktop")
 
 
-def registry():
+def installed(app_id, profile=PROFILE):
+    return os.path.exists(launcher(app_id, profile))
+
+
+def registry(profile=PROFILE):
     """app id → registro (protobuf) de cada web app do perfil.
 
     O Chrome mantém a LevelDB travada enquanto roda: lê uma cópia.
     """
-    if not os.path.isdir(REGISTRY):
+    path = os.path.join(CONFIG["userDataDir"], profile, "Sync Data", "LevelDB")
+    if not os.path.isdir(path):
         return {}
     with tempfile.TemporaryDirectory(prefix="chrome-webapps-") as tmp:
         copy = os.path.join(tmp, "db")
-        shutil.copytree(REGISTRY, copy, ignore=shutil.ignore_patterns("LOCK"))
+        shutil.copytree(path, copy, ignore=shutil.ignore_patterns("LOCK"))
         db = plyvel.DB(copy)
         try:
             return {key[len(PREFIX):].decode(): value
@@ -67,14 +73,13 @@ def registry():
             db.close()
 
 
-def find(url, apps):
-    """O app id do PWA instalado por `url`.
+def matches(url, apps, profile=PROFILE):
+    """Os app ids dos PWAs instalados por `url` no perfil, do registro maior
+    (o que tem o manifest) para o menor."""
 
-    A URL de instalação fica no registro como string do protobuf, com o
-    tamanho (varint) logo antes. Se houver mais de um (o atalho de antes do
-    login e o PWA de verdade, até o Chrome tirar o atalho), vale o de registro
-    maior, o que tem o manifest.
-    """
+    # A URL de instalação fica no registro como string do protobuf, com o
+    # tamanho (varint) logo antes. Pode haver mais de um: o atalho de antes do
+    # login e o PWA de verdade, até o Chrome tirar o atalho.
     raw = url.encode()
     size, n = bytearray(), len(raw)
     while True:
@@ -83,9 +88,50 @@ def find(url, apps):
         if not n:
             break
     needle = bytes(size) + raw
-    found = sorted(((len(v), a) for a, v in apps.items() if needle in v and installed(a)),
+    found = sorted(((len(v), a) for a, v in apps.items() if needle in v and installed(a, profile)),
                    reverse=True)
-    return found[0][1] if found else None
+    return [a for _, a in found]
+
+
+def find(url, apps):
+    """O app id do PWA instalado por `url` no perfil principal."""
+    found = matches(url, apps)
+    return found[0] if found else None
+
+
+def other_profiles():
+    """Os outros perfis do diretório de dados (os que têm registro de web apps)."""
+    try:
+        entries = os.listdir(CONFIG["userDataDir"])
+    except OSError:
+        return []
+    return [e for e in entries if e != PROFILE and os.path.isdir(
+        os.path.join(CONFIG["userDataDir"], e, "Sync Data", "LevelDB"))]
+
+
+def hide():
+    """NoDisplay=true nos lançadores dos PWAs da política dos outros perfis.
+
+    Só grava o que muda: o path unit que chama isto olha o mesmo diretório.
+    """
+    for profile in other_profiles():
+        apps = registry(profile)
+        for app in CONFIG["webapps"].values():
+            for app_id in matches(app["url"], apps, profile):
+                path = launcher(app_id, profile)
+                with open(path) as f:
+                    lines = f.read().splitlines()
+                if "NoDisplay=true" in lines:
+                    continue
+                lines = [line for line in lines if not line.startswith("NoDisplay=")]
+                # Logo depois do cabeçalho [Desktop Entry], antes das ações.
+                at = lines.index("[Desktop Entry]") + 1 if "[Desktop Entry]" in lines else 0
+                lines.insert(at, "NoDisplay=true")
+                tmp = path + ".chrome-webapps"
+                with open(tmp, "w") as f:
+                    f.write("\n".join(lines) + "\n")
+                os.replace(tmp, path)
+                log(f"oculto: {os.path.basename(path)}")
 
 
 def read_cache():
@@ -131,6 +177,8 @@ def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     if cmd == "launch" and len(args) == 1 and args[0] in CONFIG["webapps"]:
         launch(args[0])
+    elif cmd == "hide" and not args:
+        hide()
     elif cmd == "list" and not args:
         for webapp, app_id in resolve(list(CONFIG["webapps"])).items():
             print(f"{webapp}\t{app_id or '(não instalado)'}\t{CONFIG['webapps'][webapp]['url']}")

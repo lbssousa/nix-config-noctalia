@@ -317,12 +317,16 @@
             default_maximize = true;
             default_windowed_fullscreen = true;
           }
-          # O mesmo para os PWAs do Chrome (classe chrome-<app id>-<perfil>):
-          # sem a barra de título do PWA.
+          # PWAs do Chrome (classe chrome-<app id>-<perfil>): maximizados, mas
+          # fora do fullscreen dentro do tile, com a barra de ferramentas do
+          # PWA. Sem a barra de título do Umbriel (nem o botão de fechar),
+          # mesmo que ela seja ligada no resto; com a barra de título do
+          # sistema no Chrome (nixos/desktop/chrome.nix), o PWA não desenha a
+          # sua.
           {
             match.app_id = "^chrome-[a-p]{32}-";
             default_maximize = true;
-            default_windowed_fullscreen = true;
+            title_bar = "off";
           }
           # Console Quake: centralizado, colado no topo, metade da tela.
           {
