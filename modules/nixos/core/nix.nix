@@ -147,7 +147,7 @@
           traceroute
           iperf3
           lm_sensors
-          nvtopPackages.intel
+          nvtop
           gptfdisk
           parted
           e2fsprogs
