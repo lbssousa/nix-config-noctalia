@@ -1,3 +1,11 @@
 result
 result-*
 .direnv/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
