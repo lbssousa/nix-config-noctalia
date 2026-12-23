@@ -16,6 +16,17 @@
 #    "chrome" abre esses PWAs com `webapp <id>` e os atalhos do Umbriel
 #    (home/desktop/chrome.nix); os demais continuam com as Taskbar Tabs do
 #    Firefox, e os PWAs aparecem só no menu de aplicativos.
+#
+# Preferências iniciais (initial_preferences, que o Chrome só lê ao lado do
+# binário, por isso dentro do pacote): valem para perfis novos, e o usuário
+# muda em Configurações > Aparência. Barra de título e bordas do sistema (as
+# do Umbriel), no lugar das desenhadas pelo Chrome.
+#
+# Cores da Noctalia: como no Brave (nixos/desktop/brave.nix), o template
+# "chromium-based" da comunidade grava BrowserThemeColor em
+# noctalia-color.json, que vale para a máquina inteira; um só usuário
+# (my.chrome.themeOwner) é o dono do arquivo e a cor é a da paleta dele
+# (home/desktop/chrome.nix).
 {
   flake.modules.nixos.chrome =
     {
@@ -25,9 +36,32 @@
       ...
     }:
     let
+      cfg = config.my.chrome;
       keepassxcBrowser = "oboonakemofpalcgghocfoadofidjkkk";
+      policyDir = "opt/chrome/policies/managed";
+
+      initialPreferences = pkgs.writeText "initial_preferences" (
+        builtins.toJSON {
+          browser.custom_chrome_frame = false;
+        }
+      );
+      package = pkgs.google-chrome.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          install -Dm644 ${initialPreferences} $out/share/google/chrome/initial_preferences
+        '';
+      });
     in
     {
+      options.my.chrome.themeOwner = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = config.my.brave.themeOwner;
+        defaultText = lib.literalExpression "config.my.brave.themeOwner";
+        description = ''
+          Usuário cuja paleta da Noctalia colore o Chrome de todos
+          (BrowserThemeColor); null desliga.
+        '';
+      };
+
       options.my.chrome.webapps = lib.mkOption {
         description = ''
           PWAs instalados no Chrome de todos os usuários (WebAppInstallForceList).
@@ -81,9 +115,9 @@
       };
 
       config = {
-        environment.systemPackages = [ pkgs.google-chrome ];
+        environment.systemPackages = [ package ];
 
-        environment.etc."opt/chrome/policies/managed/nix.json".text = builtins.toJSON {
+        environment.etc."${policyDir}/nix.json".text = builtins.toJSON {
           DefaultBrowserSettingEnabled = false;
           ExtensionSettings.${keepassxcBrowser} = {
             installation_mode = "normal_installed";
@@ -94,7 +128,18 @@
             default_launch_container = "window";
             # Só a entrada no menu de aplicativos, sem ícone na área de trabalho.
             create_desktop_shortcut = false;
-          }) config.my.chrome.webapps;
+          }) cfg.webapps;
+        };
+
+        # Gravável pelo dono da paleta; "f" (sem "+") preserva a cor entre
+        # rebuilds, e a Noctalia a regrava ao iniciar.
+        systemd.tmpfiles.settings."10-noctalia-chrome" = lib.mkIf (cfg.themeOwner != null) {
+          "/etc/${policyDir}/noctalia-color.json".f = {
+            user = cfg.themeOwner;
+            group = cfg.themeOwner;
+            mode = "0644";
+            argument = "{}";
+          };
         };
 
         # Padrão do sistema; cada usuário troca com my.browser, na camada de
