@@ -2,10 +2,11 @@
 # fica numa pasta sincronizada pelo Dropbox (home/desktop/dropbox.nix), e é
 # do mesmo cofre que a instalação lê as chaves age (scripts/lib/vault.sh).
 #
-#  - Navegadores: a extensão KeePassXC-Browser vem instalada no Firefox e no
-#    Brave (nixos/desktop/firefox.nix e brave.nix). O manifesto de native
-#    messaging é o do pacote: no Firefox, pelo programs.firefox do sistema;
-#    no Brave, ligado aqui no diretório do perfil. O KeePassXC não regrava os
+#  - Navegadores: a extensão KeePassXC-Browser vem instalada no Chrome, no
+#    Firefox e no Brave (nixos/desktop/chrome.nix, firefox.nix e brave.nix). O
+#    manifesto de native messaging é o do pacote: no Firefox, pelo
+#    programs.firefox do sistema; no Chrome e no Brave, ligado aqui no
+#    diretório do perfil. O KeePassXC não regrava os
 #    manifestos (Browser.UpdateBinaryPath = false), que apontariam para um
 #    caminho do /nix/store que o GC apaga.
 #  - Agente SSH: a integração fica desligada (o padrão do app); o KeePassXC
@@ -90,8 +91,15 @@
     {
       home.packages = [ package ];
 
-      xdg.configFile."BraveSoftware/Brave-Origin/NativeMessagingHosts/${manifest}".source =
-        "${package}/etc/chromium/native-messaging-hosts/${manifest}";
+      xdg.configFile =
+        lib.genAttrs
+          [
+            "BraveSoftware/Brave-Origin/NativeMessagingHosts/${manifest}"
+            "google-chrome/NativeMessagingHosts/${manifest}"
+          ]
+          (_: {
+            source = "${package}/etc/chromium/native-messaging-hosts/${manifest}";
+          });
 
       home.activation.keepassxcSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         # O processo se chama .keepassxc-wrap (o wrapper do pacote): busca

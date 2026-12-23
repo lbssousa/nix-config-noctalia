@@ -27,6 +27,12 @@
         };
       };
       browsers = {
+        chrome = {
+          appId = "google-chrome";
+          desktop = "google-chrome.desktop";
+          command = "google-chrome-stable";
+          privateFlag = "--incognito";
+        };
         firefox = {
           appId = "firefox";
           desktop = "firefox.desktop";
@@ -81,7 +87,7 @@
         };
         browser = lib.mkOption {
           type = lib.types.enum (lib.attrNames browsers);
-          default = "firefox";
+          default = "chrome";
           description = "Navegador web padrão (associações MIME, BROWSER e dock).";
         };
         browserApp = lib.mkOption {
@@ -90,6 +96,18 @@
           internal = true;
           default = browsers.${config.my.browser};
           description = "appId, arquivo .desktop, comando e flag de janela privada do navegador escolhido em my.browser.";
+        };
+        webappBrowser = lib.mkOption {
+          type = lib.types.enum [
+            "firefox"
+            "chrome"
+          ];
+          default = "firefox";
+          description = ''
+            Navegador dos web apps (`webapp <id>` e os atalhos do Umbriel):
+            Taskbar Tabs do Firefox (my.firefox.webapps, home/desktop/firefox.nix)
+            ou PWAs do Chrome (my.chrome.webapps, home/desktop/chrome.nix).
+          '';
         };
       };
 

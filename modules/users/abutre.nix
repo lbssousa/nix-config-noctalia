@@ -28,6 +28,9 @@
           # Containers e Traffic Control do Brave só neste perfil (a lista de
           # domínios é global, em my.brave.containers).
           braveContainers.enable = true;
+          # Web apps como PWAs do Chrome, no lugar das Taskbar Tabs do Firefox
+          # (os mesmos atalhos do Umbriel).
+          webappBrowser = "chrome";
           # Dropbox na bandeja, com a sessão (sincroniza o cofre do KeePassXC).
           dropbox.enable = true;
           # Bitwarden ao lado do KeePassXC; o padrão (o que sobe com a sessão e

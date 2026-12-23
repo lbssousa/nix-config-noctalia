@@ -1,6 +1,7 @@
 # Firefox (nixpkgs, nixos/desktop/firefox.nix) de cada usuário: um perfil fixo
 # ("default") e os web apps como Taskbar Tabs (my.firefox.webapps), cada um no
-# container que a extensão da empresa cria.
+# container que a extensão da empresa cria. Com my.webappBrowser = "chrome"
+# (home/desktop/chrome.nix), nenhuma: as que este módulo criou são apagadas.
 #
 # O Firefox não tem CLI nem política para criar Taskbar Tabs; o
 # firefox-webapps grava o que o "Adicionar aba à barra de tarefas" grava: a
@@ -24,6 +25,8 @@
     }:
     let
       cfg = osConfig.my.firefox;
+      enabled = config.my.webappBrowser == "firefox";
+      webapps = if enabled then cfg.webapps else { };
       profile = "default";
 
       settings = pkgs.writeText "firefox-webapps.json" (
@@ -33,7 +36,7 @@
           firefox = "/run/current-system/sw/bin/firefox";
           icon = "firefox";
           profileDir = "${config.home.homeDirectory}/${config.programs.firefox.configPath}/${profile}";
-          inherit (cfg) webapps;
+          inherit webapps;
         }
       );
 
@@ -49,7 +52,7 @@
 
       webapp = pkgs.writeShellScriptBin "webapp" ''
         if [ -z "$1" ]; then
-          echo "Uso: webapp <id>   (ids: ${lib.concatStringsSep " " (lib.attrNames cfg.webapps)})" >&2
+          echo "Uso: webapp <id>   (ids: ${lib.concatStringsSep " " (lib.attrNames webapps)})" >&2
           exit 1
         fi
         exec ${lib.getExe firefox-webapps} launch "$@"
@@ -57,10 +60,7 @@
     in
     {
       home = {
-        packages = [
-          firefox-webapps
-          webapp
-        ];
+        packages = [ firefox-webapps ] ++ lib.optional enabled webapp;
 
         # Na ativação (no boot, antes do login, o Firefox está fechado).
         activation.firefoxWebapps = lib.hm.dag.entryAfter [ "linkGeneration" ] ''

@@ -1,5 +1,5 @@
-# Brave Origin (nixpkgs brave-origin), segundo navegador do sistema; o padrão
-# é o Firefox, salvo my.browser de cada usuário (home/base/xdg.nix). É o
+# Brave Origin (nixpkgs brave-origin), mais um navegador do sistema; o padrão
+# é o Chrome, salvo my.browser de cada usuário (home/base/xdg.nix). É o
 # Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria: os
 # recursos nem existem no binário. Perfil em ~/.config/BraveSoftware/Brave-Origin;
 # as políticas são as do Brave (/etc/brave/policies).

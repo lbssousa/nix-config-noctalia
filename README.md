@@ -14,7 +14,7 @@ nixpkgs (sem Flatpak). Sucessor do [nix-config](https://github.com/lbssousa/nix-
 - Segredos no repositório privado `nix-secrets` (sops-nix); chaves age no `nix-keys`.
 - **KeePassXC** é o gerenciador de senhas de todos, com o cofre sincronizado
   pelo **Dropbox** (`my.dropbox.enable`; por ora desligado também no
-  `abutre`). A extensão KeePassXC-Browser vem no Firefox e no Brave; as
+  `abutre`). A extensão KeePassXC-Browser vem no Chrome, no Firefox e no Brave; as
   chaves SSH do cofre entram no `ssh-agent` de cada usuário ao abrir o cofre
   (ex.: a chave do GitHub/`nix-secrets`).
 - **Bitwarden Desktop** ao lado do KeePassXC para quem tem
@@ -81,6 +81,7 @@ lugar para ajustes locais do próprio usuário, que o Nix nunca apaga:
 | herdr | o próprio `~/.config/herdr/config.toml` (gravável) | `programs.herdr.mutableSettings` |
 | apps padrão (PDF, pastas, navegador) | `~/.config/mimeapps.list` / `xdg-mime default` | defaults via `XDG_CONFIG_DIRS` |
 | Firefox (web apps) | o próprio Firefox; os web apps declarados voltam a ter URL e container | `firefox-webapps` (home/desktop/firefox.nix) |
+| Chrome (PWAs) | o próprio Chrome; os PWAs da política não podem ser desinstalados | `WebAppInstallForceList` (nixos/desktop/chrome.nix) |
 | agente SSH | `~/.config/environment.d/*.conf` posterior ou `IdentityAgent` em `~/.ssh/config.d/` | `ssh-agent` do usuário (`home/security/ssh.nix`) |
 
 Overrides **declarativos** por usuário ficam em `modules/users/<nome>.nix`
@@ -137,10 +138,13 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   no PAM: senha vazia só entra enquanto expirada). As contas do systemd-homed
   fora do wheel nascem com uma senha provisória comum e a troca obrigatória
   (`passwordChangeNow`), pedida no mesmo fluxo.
-- **Firefox** (nixpkgs) é o navegador padrão de todos (salvo `my.browser` por usuário).
+- **Google Chrome** (nixpkgs `google-chrome`) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock.
+  - **Políticas** (`/etc/opt/chrome/policies`): extensão do KeePassXC-Browser (com o native messaging do KeePassXC), sem o aviso de navegador padrão, e os web apps de `my.chrome.webapps` instalados como PWAs em todo perfil.
+  - **Web apps:** com `my.webappBrowser = "chrome"` (por ora o `abutre`), `webapp <id>` e os atalhos do Umbriel abrem esses PWAs, em *tiled fullscreen*, no lugar das Taskbar Tabs do Firefox; o app id de cada PWA vem do registro de web apps do perfil (`chrome-webapps list`).
+- **Firefox** (nixpkgs) para todos.
   - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
-  - **Web apps:** as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google).
-- **Brave Origin** (nixpkgs `brave-origin`) é o segundo navegador: o Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria no binário.
+  - **Web apps** (`my.webappBrowser = "firefox"`, o padrão): as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google).
+- **Brave Origin** (nixpkgs `brave-origin`) é mais um navegador: o Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria no binário.
   - **Políticas** (`/etc/brave/policies`): extensão do KeePassXC-Browser e as cores da Noctalia (`BrowserThemeColor`, do template `chromium-based` da comunidade).
 - **Luciole**, o gerenciador de arquivos da Noctalia, é o padrão de todos:
   pastas, "Mostrar na pasta" (`org.freedesktop.FileManager1`) e o diálogo de
@@ -180,7 +184,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 | Atalho | Ação | Atalho | Ação |
 |---|---|---|---|
 | `Super+Return` | terminal (ghostty) | `Super` (sozinho) | launcher |
-| `Super+Shift+B` | Firefox | `Super+Alt+Space` | central de controle |
+| `Super+Shift+B` | navegador (Chrome) | `Super+Alt+Space` | central de controle |
 | `Super+Shift+F` | arquivos (Luciole) | `Super+Escape` | menu de sessão |
 | `Super+Shift+N` | neovim | `Super+K` | cheatsheet de atalhos |
 | `Super+Alt+Return` | tmux | `Super+Ctrl+V` | histórico do clipboard |

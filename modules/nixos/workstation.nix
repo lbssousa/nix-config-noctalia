@@ -38,6 +38,7 @@ in
       m.fonts
       m.cursor
       m.secret-service
+      m.chrome
       m.firefox
       m.brave
       m.apps

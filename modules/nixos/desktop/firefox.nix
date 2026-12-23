@@ -1,5 +1,6 @@
-# Firefox (nixpkgs), navegador padrão de todos os usuários (my.browser em
-# home/base/xdg.nix continua aceitando outro, por usuário).
+# Firefox (nixpkgs), navegador de todos os usuários; o padrão é o Chrome
+# (nixos/desktop/chrome.nix), salvo my.browser de cada usuário
+# (home/base/xdg.nix).
 #
 # Pelo módulo programs.firefox do NixOS:
 #  - extensões instaladas por padrão (o usuário pode desativá-las, não
@@ -17,8 +18,8 @@
 #    pelo upstream) e o diálogo de arquivos pelo portal (o Luciole;
 #    nixos/desktop/file-manager.nix).
 # Os web apps (my.firefox.webapps) são Taskbar Tabs criadas no perfil de cada
-# usuário: home/desktop/firefox.nix. O Umbriel os abre em tela cheia dentro
-# do tile (home/desktop/umbriel.nix).
+# usuário com my.webappBrowser = "firefox" (o padrão): home/desktop/firefox.nix.
+# O Umbriel os abre em tela cheia dentro do tile (home/desktop/umbriel.nix).
 {
   flake.modules.nixos.firefox =
     { lib, pkgs, ... }:
@@ -163,17 +164,6 @@
             "widget.use-xdg-desktop-portal.file-picker" = 1;
           };
         };
-
-        # Padrão do sistema; cada usuário troca com my.browser, na camada de
-        # defaults do HM (que fica em XDG_CONFIG_DIRS, antes deste arquivo).
-        xdg.mime.defaultApplications = lib.genAttrs [
-          "text/html"
-          "application/xhtml+xml"
-          "x-scheme-handler/http"
-          "x-scheme-handler/https"
-          "x-scheme-handler/about"
-          "x-scheme-handler/unknown"
-        ] (_: "firefox.desktop");
       };
     };
 }
