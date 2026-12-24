@@ -43,6 +43,10 @@
         };
 
         programs = {
+          # App desktop do herdr (herdr-app), cliente do herdr-core, que o
+          # módulo do home-manager liga junto. O TUI é para todos
+          # (home/base/herdr.nix).
+          herdr.desktop.enable = true;
           # Status do NixOS na barra (plugin nix-status) a partir do clone de
           # trabalho (o mesmo de my.flakeDir); o plugin roda `nix flake
           # update` no diretório.
