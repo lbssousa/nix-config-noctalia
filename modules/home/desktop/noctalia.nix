@@ -142,14 +142,27 @@
             auto_locate = lib.mkDefault true;
           };
 
-          # 5 minutos sem atividade: bloqueia a tela e suspende. A cafeína
-          # (ou qualquer inibidor de ociosidade, como um vídeo tocando) impede.
+          # Como no hypridle do Omarchy: bloqueia aos 5 minutos sem atividade
+          # e desliga a tela 30 s depois, sem suspender (a suspensão fica para
+          # a tampa, o menu de sessão e a bateria crítica). A cafeína (ou
+          # qualquer inibidor de ociosidade, como um vídeo tocando) impede.
           # Definir um comportamento aqui tira os padrões da Noctalia (bloqueio
           # e monitor desligado, ambos desativados).
-          idle.behavior.suspend = {
-            enabled = lib.mkDefault true;
-            timeout = lib.mkDefault 300;
-            action = lib.mkDefault "lock_and_suspend";
+          idle = {
+            behavior_order = lib.mkDefault [
+              "lock"
+              "screen_off"
+            ];
+            behavior.lock = {
+              enabled = lib.mkDefault true;
+              timeout = lib.mkDefault 300;
+              action = lib.mkDefault "lock";
+            };
+            behavior.screen_off = {
+              enabled = lib.mkDefault true;
+              timeout = lib.mkDefault 330;
+              action = lib.mkDefault "screen_off";
+            };
           };
 
           # Contas do homed (security/homed.nix): só um segredo destranca o home
