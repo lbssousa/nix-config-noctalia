@@ -22,6 +22,9 @@
             # Caps Lock = Esc, Shift + Caps Lock = Caps Lock (core/locale.nix).
             options = "caps:escape_shifted_capslock";
           };
+          # Quem já tem sessão aberta destranca com a digital no greeter
+          # (desktop/greetd-switch.nix; patch do greeter no fork).
+          auth.fingerprint_unlock_command = "/run/current-system/sw/bin/greetd-switch-fprint";
           appearance = {
             # Patch do PR noctalia-greeter#131 (ver modules/flake/packages.nix):
             # mostra o nome completo (AccountsService RealName/GECOS).

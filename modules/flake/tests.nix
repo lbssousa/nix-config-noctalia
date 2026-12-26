@@ -255,6 +255,7 @@
             import os
             import socket
             import struct
+            import subprocess
             import time
 
             vt = os.environ.get("XDG_VTNR", "")
@@ -277,8 +278,20 @@
             elif take("alice-again"):
                 user, cmd = "alice", ["false"]
             elif os.path.exists("/tmp/ctl/idle"):
+                # Ociosa, como uma tela de login onde ninguém entrou. Faz as vezes
+                # do greeter que oferece a digital: /tmp/ctl/fprint-user diz para
+                # quem, e a saída do cliente vai para /tmp/ctl/fprint-out.
                 while True:
-                    time.sleep(3600)
+                    try:
+                        with open("/tmp/ctl/fprint-user") as f:
+                            who = f.read().strip()
+                        os.remove("/tmp/ctl/fprint-user")
+                    except FileNotFoundError:
+                        time.sleep(0.2)
+                        continue
+                    run = subprocess.run(["/run/current-system/sw/bin/greetd-switch-fprint", who], capture_output=True, text=True, timeout=120)
+                    with open("/tmp/ctl/fprint-out", "w") as f:
+                        f.write(run.stdout)
             else:
                 user, cmd = "bob", ["sleep", "5"]
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -616,7 +629,22 @@
                 isNormalUser = true;
                 password = "bob";
               };
+              carol = {
+                isNormalUser = true;
+                password = "carol";
+              };
             };
+            # O leitor de mentira: bate se /tmp/ctl/finger-ok existir.
+            services.greetd.switchUser.fingerprintVerifier = "${pkgs.writeShellScript "fake-fprintd-verify" ''
+              echo "Verify started!"
+              sleep 0.2
+              if [ -e /tmp/ctl/finger-ok ]; then
+                echo "Verify result: verify-match (done)"
+              else
+                echo "Verify result: verify-no-match (done)"
+                exit 1
+              fi
+            ''}";
             security.polkit.enable = true;
             environment.systemPackages = [ pkgs.jq ];
             systemd.tmpfiles.rules = [ "d /tmp/ctl 0777 root root -" ];
@@ -714,8 +742,39 @@
                 machine.wait_until_succeeds("grep -q Path= /tmp/ctl/unlocks", timeout=30)
                 assert unlocks() == [f"Path={path(alice)}"], unlocks()
 
+            with subtest("no greeter, a digital destranca a sessão aberta; errada, não"):
+                for unit in machine.succeed("systemctl list-units --plain --no-legend 'greetd-switch@*' | cut -d' ' -f1").split():
+                    machine.succeed(f"systemctl stop {unit}")
+                machine.succeed("touch /tmp/ctl/idle; chvt 1")
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
+                assert trigger(5) == "0", machine.succeed("cat /tmp/ctl/stderr")
+                machine.wait_until_succeeds("test $(fgconsole) != 1", timeout=60)
+                idle_vt = fg()
+                before = unlocks()
+
+                def offer(user):
+                    machine.succeed("rm -f /tmp/ctl/fprint-out")
+                    machine.succeed(f"echo {user} > /tmp/ctl/fprint-user")
+                    machine.wait_until_succeeds("test -e /tmp/ctl/fprint-out", timeout=90)
+                    return machine.succeed("cat /tmp/ctl/fprint-out").split()
+
+                # Três leituras erradas: esgota, nada destrancado, o seat fica.
+                assert offer("alice") == ["ready", "no-match"] * 3 + ["exhausted"], machine.succeed("cat /tmp/ctl/fprint-out")
+                assert unlocks() == before, unlocks()
+                assert fg() == idle_vt, fg()
+                # Sem sessão aberta: nada a destrancar.
+                assert offer("carol") == ["unavailable"], machine.succeed("cat /tmp/ctl/fprint-out")
+                # A digital certa: destranca e devolve o seat à sessão da alice.
+                machine.succeed("touch /tmp/ctl/finger-ok")
+                assert offer("alice") == ["ready", "matched"], machine.succeed("cat /tmp/ctl/fprint-out")
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
+                machine.wait_until_succeeds(f"test $(grep -c Path= /tmp/ctl/unlocks) -gt {len(before)}", timeout=30)
+                assert unlocks() == before + [f"Path={path(alice)}"], unlocks()
+
             with subtest("o polkit só deixa iniciar estas unidades, numa sessão local ativa"):
                 machine.fail("su bob -s /bin/sh -c 'systemctl start --no-ask-password greetd-switch@x-1.service'")
+                # A da digital, só o usuário do greeter.
+                machine.fail("su bob -s /bin/sh -c 'systemctl start --no-ask-password greetd-switch-fprint@alice.service'")
           '';
         };
 
