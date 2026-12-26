@@ -2,8 +2,29 @@
 # Uso: `nvidia-offload <app>` ou `run-with-nvidia <app>`.
 {
   flake.modules.nixos.nvidia-prime =
-    { config, pkgs, ... }:
     {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+
+    let
+      # O 580.196.07 não compila no kernel 7.4, que tirou o `reset` de
+      # drm_crtc_funcs (nvidia-drm-crtc.c). Até sair um 580 que compile, fica na
+      # série 7.3, a última que o aceita, no lugar do linuxPackages_latest
+      # (core/boot.nix).
+      brokenOnLatest = "580.196.07";
+      latest580 = pkgs.linuxPackages_latest.nvidiaPackages.legacy_580.version;
+    in
+    {
+      boot.kernelPackages = pkgs.linuxPackages_7_3;
+      warnings = lib.optional (latest580 != brokenOnLatest) ''
+        nvidia-prime: o legacy_580 do nixpkgs passou a ${latest580}; confira se
+        ele já compila no linuxPackages_latest e tire a fixação no kernel 7.3
+        (modules/nixos/hardware/nvidia-prime.nix).
+      '';
+
       hardware.graphics = {
         enable = true;
         enable32Bit = true;
