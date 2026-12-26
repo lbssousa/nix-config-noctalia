@@ -246,13 +246,12 @@
           # wallpaper e central de controle na barra.
           bar.default = {
             background_opacity = lib.mkDefault 1.0;
-            # Flutuante: 4 px abaixo da borda superior e, nas laterais, a mesma
-            # distância da borda que as janelas lado a lado, cuja borda externa
-            # fica a layout.gap (8 px, em desktop/umbriel.nix) da tela. Cantos
-            # com o raio padrão das janelas do Umbriel (corner_radius = 10).
-            margin_edge = lib.mkDefault 4;
-            margin_ends = lib.mkDefault 8;
-            radius = lib.mkDefault 10;
+            # Flutuante, em formato de pílula: 6 px abaixo da borda superior,
+            # 12 px de cada lateral e raio 50 (maior que meia altura da barra,
+            # o que deixa as pontas totalmente arredondadas).
+            margin_edge = lib.mkDefault 6;
+            margin_ends = lib.mkDefault 12;
+            radius = lib.mkDefault 50;
             start = lib.mkDefault [
               "noctalia/umbriel-companion:bar"
               "workspaces"
