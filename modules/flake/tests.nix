@@ -9,9 +9,9 @@
 # como o abutre, home LUKS com btrfs) e a área de espera do instalador, e
 # confere: o login no TTY destranca e monta o home, a senha errada não entra,
 # o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
-# pam_systemd_home, o "noctalia-lock-u2f" não pede senha, o run0 e o sudo
-# aceitam a senha, e a conta local "bob" segue entrando com o pam_unix. Sem
-# chave FIDO2 aqui: o QEMU não emula o hmac-secret. A conta "carol",
+# pam_systemd_home, o run0 e o sudo aceitam a senha, e a conta local "bob"
+# segue entrando com o pam_unix. Sem chave FIDO2 aqui: o QEMU não emula o
+# hmac-secret. A conta "carol",
 # provisional (fora do wheel), nasce no mesmo homed-firstboot com a senha
 # provisória, pedida uma vez, e sai com a troca obrigatória ligada e o seu
 # peso na redistribuição do disco; rodar o homed-create de novo devolve à
@@ -392,9 +392,6 @@
             with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
                 machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
                 machine.fail("echo errada | pamtester noctalia-lock alice authenticate")
-
-            with subtest("noctalia-lock-u2f não cai na senha"):
-                machine.fail("echo ${homedPassword} | pamtester noctalia-lock-u2f alice authenticate")
 
             with subtest("login no TTY: a senha errada não destranca, a certa monta o home"):
                 # Mensagens do kernel cobrem o prompt do getty; o Enter o redesenha.

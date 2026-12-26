@@ -50,10 +50,10 @@
 # também às contas que já existem.
 #
 # A digital não destranca o home (o leitor só confirma, não fornece segredo):
-# para estas contas, a tela de bloqueio da Noctalia pula a digital e a etapa
-# do pam_u2f (home/desktop/noctalia.nix) e vai direto ao "noctalia-lock", onde
-# o pam_systemd_home pede a senha ou o PIN e o toque da chave. No sudo, run0 e
-# polkit a digital continua, porque ali o home já está aberto.
+# para estas contas, a tela de bloqueio da Noctalia fica sem a digital
+# (home/desktop/noctalia.nix) e usa só o "noctalia-lock", onde o
+# pam_systemd_home confere o segredo. No sudo, run0 e polkit a digital
+# continua, porque ali o home já está aberto.
 {
   config,
   inputs,

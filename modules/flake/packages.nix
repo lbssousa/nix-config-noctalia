@@ -38,12 +38,11 @@ let
       # mesmo nixpkgs deste flake (nixpkgs.follows em flake.nix).
       #
       # Na Noctalia, o branch nix-config já compila com
-      # -Dpam_service=noctalia-lock e -Dpam_service_security_key=noctalia-lock-u2f
-      # (security/pam-policy.nix) e traz a digital com 3 tentativas, os
-      # destaques e o "Usar senha" do polkit, a chave de segurança e a sequência
-      # digital → FIDO2 → senha na tela de bloqueio, e a página Segurança (com
-      # o "Pedir o PIN junto com o toque", que a tela de bloqueio e o painel do
-      # polkit atendem com um campo de PIN).
+      # -Dpam_service=noctalia-lock (security/pam-policy.nix) e traz a digital
+      # ao lado da senha na tela de bloqueio (feat/lockscreen-fingerprint), o
+      # "Trocar usuário" (feat/switch-user), os destaques e o "Usar senha" do
+      # polkit, e a página Segurança (com o "Pedir o PIN junto com o toque",
+      # que o painel do polkit atende com um campo de PIN).
       #
       # O pinentry do GnuPG e o SSH_ASKPASS também vêm do branch nix-config:
       # os clientes noctalia-pinentry e noctalia-askpass e o painel de prompts

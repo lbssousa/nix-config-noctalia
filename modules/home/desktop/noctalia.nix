@@ -165,14 +165,11 @@
             };
           };
 
-          # Contas do homed (security/homed.nix): só um segredo destranca o home
-          # (a digital não fornece um, e o pam_u2f do "noctalia-lock-u2f" só
-          # confere a chave). Sem as duas etapas, a tela vai direto ao
-          # "noctalia-lock", onde o pam_systemd_home pede a senha ou o PIN e o
-          # toque da chave cadastrada no homed.
+          # Contas do homed (security/homed.nix): só um segredo destranca o home,
+          # e a digital não fornece um. Sem ela, a tela de bloqueio fica só com
+          # o "noctalia-lock", onde o pam_systemd_home confere o segredo.
           lockscreen = lib.mkIf config.my.homed {
             fingerprint = false;
-            security_key = false;
           };
 
           # Uma pasta só nos dois modos: o painel não sai dela, e os conjuntos
