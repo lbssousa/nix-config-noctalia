@@ -34,6 +34,7 @@ in
       m.homed
       # desktop
       m.session
+      m.greetd-switch
       m.audio
       m.fonts
       m.cursor

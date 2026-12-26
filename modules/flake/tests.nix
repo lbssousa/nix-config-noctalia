@@ -1,5 +1,5 @@
 # Testes NixOS (VMs). Ficam fora de `checks` para o `nix flake check` do CI
-# continuar só avaliando; rode com `just test-greetd` e `just test-homed`
+# continuar só avaliando; rode com `just test-greetd`, `just test-greetd-switch` e `just test-homed`
 # (precisam de KVM). Os testes com os módulos reais dos hosts (root efêmero,
 # sessão gráfica, boot de cada host) ficam em _tests/workstation.nix.
 #
@@ -228,6 +228,67 @@
             sys.exit(0 if not password else 1)
         sys.exit(0 if crypt(password, h) == h else 1)
       '';
+
+      # greetd-switch: no VT1 entra a alice, cuja sessão roda o
+      # greetd-switch-user a cada /tmp/ctl/trigger. Nos outros VTs entra o bob,
+      # com uma sessão de 5 s, ou, com /tmp/ctl/idle, a tela fica ociosa.
+      switchSession = pkgs.writeShellScript "greetd-switch-alice-session" ''
+        while true; do
+          if [ -e /tmp/ctl/trigger ]; then
+            rm -f /tmp/ctl/trigger
+            /run/current-system/sw/bin/greetd-switch-user 2>> /tmp/ctl/stderr
+            echo "$?" >> /tmp/ctl/result
+          fi
+          sleep 0.2
+        done
+      '';
+      switchGreeter =
+        pkgs.writers.writePython3 "greetd-switch-test-greeter" { flakeIgnore = [ "E501" ]; }
+          ''
+            import json
+            import os
+            import socket
+            import struct
+            import time
+
+            vt = os.environ.get("XDG_VTNR", "")
+            with open("/tmp/ctl/greeters", "a") as f:
+                f.write(f"vt={vt!r}\n")
+
+            if vt != "1" and os.path.exists("/tmp/ctl/idle"):
+                while True:
+                    time.sleep(3600)
+
+            user, cmd = ("alice", ["${switchSession}"]) if vt == "1" else ("bob", ["sleep", "5"])
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.connect(os.environ["GREETD_SOCK"])
+
+
+            def recv_exact(n):
+                buf = b""
+                while len(buf) < n:
+                    chunk = sock.recv(n - len(buf))
+                    if not chunk:
+                        raise EOFError("greetd closed the connection")
+                    buf += chunk
+                return buf
+
+
+            def request(msg):
+                data = json.dumps(msg).encode()
+                sock.sendall(struct.pack("=I", len(data)) + data)
+                (size,) = struct.unpack("=I", recv_exact(4))
+                return json.loads(recv_exact(size))
+
+
+            reply = request({"type": "create_session", "username": user})
+            while reply["type"] == "auth_message":
+                response = user if reply["auth_message_type"] in ("secret", "visible") else None
+                reply = request({"type": "post_auth_message_response", "response": response})
+            assert reply["type"] == "success", reply
+            reply = request({"type": "start_session", "cmd": cmd, "env": []})
+            assert reply["type"] == "success", reply
+          '';
     in
     {
       legacyPackages.tests = {
@@ -517,6 +578,83 @@
                 machine.wait_until_succeeds("homectl inspect fred | grep -q 'State: inactive'", timeout=60)
                 machine.succeed("echo '${newPassword}' | pamtester login fred authenticate")
                 machine.fail("echo ${provisionalPassword} | pamtester login fred authenticate")
+          '';
+        };
+
+        greetd-switch = pkgs.testers.runNixOSTest {
+          name = "greetd-switch";
+
+          nodes.machine = {
+            imports = [ config.flake.modules.nixos.greetd-switch ];
+            users.users = {
+              alice = {
+                isNormalUser = true;
+                password = "alice";
+              };
+              bob = {
+                isNormalUser = true;
+                password = "bob";
+              };
+            };
+            security.polkit.enable = true;
+            environment.systemPackages = [ pkgs.jq ];
+            systemd.tmpfiles.rules = [ "d /tmp/ctl 0777 root root -" ];
+            services.greetd = {
+              enable = true;
+              settings.default_session.command = "${switchGreeter}";
+            };
+          };
+
+          testScript = ''
+            import json
+
+            def sessions():
+                return json.loads(machine.succeed("loginctl list-sessions --json=short"))
+
+            def of(user, cls="user"):
+                return [s["session"] for s in sessions() if s["user"] == user and s["class"] == cls]
+
+            def fg():
+                return machine.succeed("fgconsole").strip()
+
+            def trigger(n):
+                machine.succeed("touch /tmp/ctl/trigger")
+                machine.wait_until_succeeds(f"test $(wc -l < /tmp/ctl/result) -ge {n}", timeout=30)
+                return machine.succeed("tail -n1 /tmp/ctl/result").strip()
+
+            machine.wait_for_unit("greetd.service")
+            machine.wait_until_succeeds("loginctl list-sessions | grep -q alice", timeout=60)
+            alice = of("alice")[0]
+            assert fg() == "1", fg()
+
+            with subtest("troca: segunda tela de login num VT novo, e o bob entra"):
+                assert trigger(1) == "0", machine.succeed("cat /tmp/ctl/stderr")
+                machine.wait_for_unit(f"greetd-switch@{alice}-1.service")
+                machine.wait_until_succeeds("loginctl list-sessions | grep -q bob", timeout=60)
+                assert fg() != "1", fg()
+
+            with subtest("a sessão do bob acaba: o seat volta à alice e a instância some"):
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=60)
+                machine.wait_until_succeeds(
+                    f"systemctl show -p ActiveState --value greetd-switch@{alice}-1.service | grep -qx inactive",
+                    timeout=60,
+                )
+                machine.succeed(f"test ! -e /run/greetd-switch/{alice}-1")
+
+            with subtest("tela de login ociosa: a próxima troca volta a ela"):
+                machine.succeed("touch /tmp/ctl/idle")
+                assert trigger(2) == "0", machine.succeed("cat /tmp/ctl/stderr")
+                machine.wait_until_succeeds("test $(fgconsole) != 1", timeout=60)
+                machine.wait_until_succeeds("test -n \"$(loginctl list-sessions --json=short | jq -r '.[] | select(.class == \"greeter\") | .session')\"", timeout=60)
+                idle_vt = fg()
+                machine.succeed("chvt 1")
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
+                assert trigger(3) == "0", machine.succeed("cat /tmp/ctl/stderr")
+                machine.wait_until_succeeds(f"test $(fgconsole) = {idle_vt}", timeout=30)
+                machine.fail(f"systemctl is-active greetd-switch@{alice}-2.service")
+
+            with subtest("o polkit só deixa iniciar estas unidades, numa sessão local ativa"):
+                machine.fail("su bob -s /bin/sh -c 'systemctl start --no-ask-password greetd-switch@x-1.service'")
           '';
         };
 

@@ -165,6 +165,11 @@
             };
           };
 
+          # "Trocar usuário": com o greetd, não sobra tela de login para onde
+          # trocar, e a ação some sem um comando. O greetd-switch-user abre uma
+          # segunda tela de login num VT novo (nixos/desktop/greetd-switch.nix).
+          shell.session.power.switch_user = lib.mkDefault "/run/current-system/sw/bin/greetd-switch-user";
+
           # Contas do homed (security/homed.nix): só um segredo destranca o home,
           # e a digital não fornece um. Sem ela, a tela de bloqueio fica só com
           # o "noctalia-lock", onde o pam_systemd_home confere o segredo.
@@ -241,12 +246,13 @@
           # wallpaper e central de controle na barra.
           bar.default = {
             background_opacity = lib.mkDefault 1.0;
-            # Colada na borda superior e nas laterais, ocupando 100% da largura.
-            # Sem raio, para os cantos arredondados não deixarem vãos nos cantos
-            # da tela.
-            margin_edge = lib.mkDefault 0;
-            margin_ends = lib.mkDefault 0;
-            radius = lib.mkDefault 0;
+            # Flutuante: 4 px abaixo da borda superior e, nas laterais, a mesma
+            # distância da borda que as janelas lado a lado, cuja borda externa
+            # fica a layout.gap (8 px, em desktop/umbriel.nix) da tela. Cantos
+            # com o raio padrão das janelas do Umbriel (corner_radius = 10).
+            margin_edge = lib.mkDefault 4;
+            margin_ends = lib.mkDefault 8;
+            radius = lib.mkDefault 10;
             start = lib.mkDefault [
               "noctalia/umbriel-companion:bar"
               "workspaces"

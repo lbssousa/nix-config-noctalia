@@ -649,6 +649,12 @@ yubikey-test:
 test-greetd:
   cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.greetd-expired-password"
 
+# NixOS VM test: "Trocar usuário" with greetd, a second login screen on a new VT
+# (modules/nixos/desktop/greetd-switch.nix). Needs KVM.
+[group("verification")]
+test-greetd-switch:
+  cd "{{flake_root}}" && nix build -L --no-link ".#legacyPackages.$(nix eval --raw --impure --expr builtins.currentSystem).tests.greetd-switch"
+
 # NixOS VM test: systemd-homed account with a password through the system PAM
 # stacks (modules/flake/tests.nix). Needs KVM.
 [group("verification")]

@@ -1,0 +1,148 @@
+# "Trocar usuário" com o greetd: uma segunda tela de login, num VT novo.
+#
+# O greetd encerra o greeter depois do login, então não sobra tela de login
+# para onde a Noctalia mande o seat (a ação "Trocar usuário" some sem um
+# comando `switch_user`, home/desktop/noctalia.nix). O `greetd-switch-user`,
+# que a Noctalia roda depois de bloquear a tela:
+#   1. ativa uma tela de login ociosa deste seat, se houver (uma instância
+#      anterior, onde ninguém entrou);
+#   2. senão, inicia `greetd-switch@<sessão>-<n>`: outro greetd, com o mesmo
+#      greeter, no próximo VT livre, e muda para ele (`switch = true`).
+# A outra pessoa entra nesse VT; quem saiu volta pelo VT da sua sessão
+# (Ctrl+Alt+F1) e desbloqueia.
+#
+# Quando a sessão aberta no VT novo termina, o greetd chamaria o greeter de
+# novo. O `greetd-switch-greeter` vê que a instância já teve uma sessão,
+# devolve o seat à sessão que pediu a troca (o <sessão> do nome da instância)
+# e sai sem abrir outra; o greetd então encerra ("greeter exited without
+# creating a session"), e a instância some. Se aquela sessão já não existe,
+# a tela de login fica.
+#
+# Iniciar a instância passa pelo polkit: a regra abaixo deixa só o `start`
+# destas unidades, e só para quem tem uma sessão local ativa. Voltar a uma
+# tela de login ociosa é um `loginctl activate`, que o logind já permite à
+# sessão ativa (org.freedesktop.login1.chvt).
+{
+  flake.modules.nixos.greetd-switch =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+
+    let
+      cfg = config.services.greetd;
+      toml = pkgs.formats.toml { };
+      maxPerSession = 4;
+
+      # Roda como o usuário do greeter. $1: o nome da instância.
+      greeter = pkgs.writeShellScript "greetd-switch-greeter" ''
+        instance=$1
+        shift
+        state=/run/greetd-switch/$instance
+        if [[ -e $state/had-session ]]; then
+          if ${pkgs.systemd}/bin/loginctl activate "''${instance%-*}"; then
+            exit 0
+          fi
+        fi
+        : > "$state/had-session"
+        exec "$@"
+      '';
+
+      # A configuração do greetd principal, num VT novo e com o greeter acima.
+      greetdConfig =
+        instance:
+        toml.generate "greetd-switch.toml" (
+          lib.recursiveUpdate cfg.settings {
+            terminal = {
+              vt = "next";
+              switch = true;
+            };
+            default_session.command = "${greeter} ${instance} ${cfg.settings.default_session.command}";
+          }
+        );
+
+      # ExecStart: a instância só é conhecida aqui (%i).
+      start = pkgs.writeShellScript "greetd-switch-start" ''
+        instance=$1
+        install -d -m 0700 -o ${cfg.settings.default_session.user} "/run/greetd-switch/$instance"
+        rm -f "/run/greetd-switch/$instance/had-session"
+        # Fora da pasta do greeter, que é dele.
+        config=/run/greetd-switch/$instance.toml
+        ${pkgs.gnused}/bin/sed "s|@instance@|$instance|" ${greetdConfig "@instance@"} > "$config"
+        exec ${cfg.package}/bin/greetd --config "$config"
+      '';
+
+      switchUser = pkgs.writeShellApplication {
+        name = "greetd-switch-user";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.jq
+        ];
+        text = ''
+          session=''${XDG_SESSION_ID:-$(loginctl show-user "$(id -un)" -p Display --value)}
+          if [[ -z $session ]]; then
+            echo "greetd-switch-user: no graphical session" >&2
+            exit 1
+          fi
+          seat=$(loginctl show-session "$session" -p Seat --value)
+
+          # 1. Uma tela de login ociosa deste seat.
+          for id in $(loginctl list-sessions --json=short |
+            jq -r --arg seat "$seat" '.[] | select(.class == "greeter" and .seat == $seat) | .session'); do
+            if [[ $(loginctl show-session "$id" -p Active --value) == no ]]; then
+              exec loginctl activate "$id"
+            fi
+          done
+
+          # 2. Uma instância nova.
+          for n in $(seq ${toString maxPerSession}); do
+            unit="greetd-switch@$session-$n.service"
+            if ! systemctl is-active --quiet "$unit"; then
+              exec systemctl start --no-ask-password "$unit"
+            fi
+          done
+          echo "greetd-switch-user: every login screen of session $session is in use" >&2
+          exit 1
+        '';
+      };
+    in
+    {
+      systemd.services."greetd-switch@" = {
+        description = "Second greetd login screen for switching users (%i)";
+        after = [
+          "systemd-user-sessions.service"
+          "plymouth-quit-wait.service"
+        ];
+        wants = [ "systemd-user-sessions.service" ];
+        restartIfChanged = false;
+        serviceConfig = {
+          ExecStart = "${start} %i";
+          # O greetd sai com 1 quando o greeter encerra sem sessão: é o fim
+          # esperado da instância.
+          SuccessExitStatus = 1;
+          ExecStopPost = "${pkgs.coreutils}/bin/rm -rf /run/greetd-switch/%i /run/greetd-switch/%i.toml";
+          IgnoreSIGPIPE = false;
+          SendSIGHUP = true;
+          TimeoutStopSec = "30s";
+          KeyringMode = "shared";
+        };
+      };
+
+      systemd.tmpfiles.rules = [ "d /run/greetd-switch 0755 root root -" ];
+
+      security.polkit.extraConfig = ''
+        polkit.addRule(function (action, subject) {
+          if (action.id == "org.freedesktop.systemd1.manage-units" &&
+              action.lookup("verb") == "start" &&
+              /^greetd-switch@[A-Za-z0-9]+-[1-${toString maxPerSession}]\.service$/.test(action.lookup("unit")) &&
+              subject.local && subject.active) {
+            return polkit.Result.YES;
+          }
+        });
+      '';
+
+      environment.systemPackages = [ switchUser ];
+    };
+}
