@@ -13,10 +13,13 @@
 #
 # Quando a sessão aberta no VT novo termina, o greetd chamaria o greeter de
 # novo. O `greetd-switch-greeter` vê que a instância já teve uma sessão,
-# devolve o seat à sessão que pediu a troca (o <sessão> do nome da instância)
-# e sai sem abrir outra; o greetd então encerra ("greeter exited without
-# creating a session"), e a instância some. Se aquela sessão já não existe,
-# a tela de login fica.
+# devolve o seat e sai sem abrir outra; o greetd então encerra ("greeter
+# exited without creating a session"), e a instância some. O seat vai para
+# a outra sessão de quem entrou por último neste VT, se houver: o Umbriel
+# recusa uma segunda sessão do mesmo usuário, então quem volta à própria
+# conta pela tela de login cai na sessão que já tinha, como no GDM. Senão,
+# vai para a sessão que pediu a troca (o <sessão> do nome da instância). Se
+# nenhuma das duas existe, a tela de login fica.
 #
 # Iniciar a instância passa pelo polkit: a regra abaixo deixa só o `start`
 # destas unidades, e só para quem tem uma sessão local ativa. Voltar a uma
@@ -37,18 +40,44 @@
       maxPerSession = 4;
 
       # Roda como o usuário do greeter. $1: o nome da instância.
-      greeter = pkgs.writeShellScript "greetd-switch-greeter" ''
-        instance=$1
-        shift
-        state=/run/greetd-switch/$instance
-        if [[ -e $state/had-session ]]; then
-          if ${pkgs.systemd}/bin/loginctl activate "''${instance%-*}"; then
-            exit 0
+      greeter = pkgs.writeShellApplication {
+        name = "greetd-switch-greeter";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.jq
+          pkgs.sqlite
+          pkgs.coreutils
+        ];
+        text = ''
+          instance=$1
+          shift
+          state=/run/greetd-switch/$instance
+          if [[ -e $state/had-session ]]; then
+            # Quem entrou por último neste VT, depois que a instância começou
+            # (pam_lastlog2; o greeter também entra aqui, e fica de fora).
+            vt=''${XDG_VTNR:-$(basename "$(readlink /proc/self/fd/0)" | tr -dc 0-9)}
+            since=$(stat -c %Y "$state/had-session")
+            user=$(sqlite3 -readonly /var/lib/lastlog/lastlog2.db \
+              "SELECT Name FROM Lastlog2 WHERE TTY = 'tty$vt' AND Name != '$(id -un)' AND Time >= $since ORDER BY Time DESC LIMIT 1" ||
+              true)
+            seat=$(loginctl show-session "''${instance%-*}" -p Seat --value 2>/dev/null || true)
+            # Se essa pessoa já tinha uma sessão no seat (o compositor recusa
+            # uma segunda, e a nova acaba na hora), é para ela que o seat vai;
+            # senão, volta a quem pediu a troca.
+            target=
+            if [[ -n $user && -n $seat ]]; then
+              target=$(loginctl list-sessions --json=short |
+                jq -r --arg user "$user" --arg seat "$seat" --arg tty "tty$vt" \
+                  'first(.[] | select(.user == $user and .class == "user" and .seat == $seat and .tty != $tty) | .session) // empty')
+            fi
+            if loginctl activate "''${target:-''${instance%-*}}"; then
+              exit 0
+            fi
           fi
-        fi
-        : > "$state/had-session"
-        exec "$@"
-      '';
+          : > "$state/had-session"
+          exec "$@"
+        '';
+      };
 
       # A configuração do greetd principal, num VT novo e com o greeter acima.
       greetdConfig =
@@ -59,7 +88,7 @@
               vt = "next";
               switch = true;
             };
-            default_session.command = "${greeter} ${instance} ${cfg.settings.default_session.command}";
+            default_session.command = "${lib.getExe greeter} ${instance} ${cfg.settings.default_session.command}";
           }
         );
 

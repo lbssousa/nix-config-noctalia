@@ -230,14 +230,20 @@
       '';
 
       # greetd-switch: no VT1 entra a alice, cuja sessão roda o
-      # greetd-switch-user a cada /tmp/ctl/trigger. Nos outros VTs entra o bob,
-      # com uma sessão de 5 s, ou, com /tmp/ctl/idle, a tela fica ociosa.
-      switchSession = pkgs.writeShellScript "greetd-switch-alice-session" ''
+      # greetd-switch-user a cada /tmp/ctl/trigger (/tmp/ctl/trigger-bob na
+      # sessão longa do bob). Nos outros VTs, um arquivo de /tmp/ctl, gasto
+      # na primeira vez, escolhe: bob-long (o bob, com essa sessão),
+      # alice-again (a alice de novo, numa sessão que acaba na hora, como o
+      # Umbriel recusando uma segunda sessão do mesmo usuário) ou idle (a tela
+      # fica ociosa). Sem nenhum, entra o bob, com uma sessão de 5 s.
+      switchSession = pkgs.writeShellScript "greetd-switch-test-session" ''
+        suffix=
+        [ "$(id -un)" = alice ] || suffix=-$(id -un)
         while true; do
-          if [ -e /tmp/ctl/trigger ]; then
-            rm -f /tmp/ctl/trigger
-            /run/current-system/sw/bin/greetd-switch-user 2>> /tmp/ctl/stderr
-            echo "$?" >> /tmp/ctl/result
+          if [ -e /tmp/ctl/trigger$suffix ]; then
+            rm -f /tmp/ctl/trigger$suffix
+            /run/current-system/sw/bin/greetd-switch-user 2>> /tmp/ctl/stderr$suffix
+            echo "$?" >> /tmp/ctl/result$suffix
           fi
           sleep 0.2
         done
@@ -255,11 +261,26 @@
             with open("/tmp/ctl/greeters", "a") as f:
                 f.write(f"vt={vt!r}\n")
 
-            if vt != "1" and os.path.exists("/tmp/ctl/idle"):
+
+            def take(name):
+                try:
+                    os.remove(f"/tmp/ctl/{name}")
+                    return True
+                except FileNotFoundError:
+                    return False
+
+
+            if vt == "1":
+                user, cmd = "alice", ["${switchSession}"]
+            elif take("bob-long"):
+                user, cmd = "bob", ["${switchSession}"]
+            elif take("alice-again"):
+                user, cmd = "alice", ["false"]
+            elif os.path.exists("/tmp/ctl/idle"):
                 while True:
                     time.sleep(3600)
-
-            user, cmd = ("alice", ["${switchSession}"]) if vt == "1" else ("bob", ["sleep", "5"])
+            else:
+                user, cmd = "bob", ["sleep", "5"]
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.connect(os.environ["GREETD_SOCK"])
 
@@ -652,6 +673,26 @@
                 assert trigger(3) == "0", machine.succeed("cat /tmp/ctl/stderr")
                 machine.wait_until_succeeds(f"test $(fgconsole) = {idle_vt}", timeout=30)
                 machine.fail(f"systemctl is-active greetd-switch@{alice}-2.service")
+
+            with subtest("quem volta à própria conta pela tela de login cai na sessão que já tinha"):
+                machine.succeed(f"systemctl stop greetd-switch@{alice}-1.service")
+                machine.succeed("rm -f /tmp/ctl/idle; touch /tmp/ctl/bob-long; chvt 1")
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
+                assert trigger(4) == "0", machine.succeed("cat /tmp/ctl/stderr")
+                machine.wait_until_succeeds(
+                    "loginctl list-sessions --json=short | jq -e 'any(.[]; .user == \"bob\" and .class == \"user\")'",
+                    timeout=60,
+                )
+                bob = of("bob")[0]
+                bob_vt = machine.succeed(f"loginctl show-session {bob} -p VTNr --value").strip()
+                machine.wait_until_succeeds(f"test $(fgconsole) = {bob_vt}", timeout=30)
+                # O bob pede a troca, e a alice entra de novo.
+                machine.succeed("touch /tmp/ctl/alice-again /tmp/ctl/trigger-bob")
+                machine.wait_until_succeeds("test -s /tmp/ctl/result-bob", timeout=30)
+                assert machine.succeed("cat /tmp/ctl/result-bob").strip() == "0", machine.succeed("cat /tmp/ctl/stderr-bob")
+                machine.wait_until_succeeds(f"systemctl show -p ActiveState --value greetd-switch@{bob}-1.service | grep -qx inactive", timeout=60)
+                assert fg() == "1", f"o seat foi para o VT {fg()}, não para a sessão da alice"
+                assert of("bob") == [bob], sessions()
 
             with subtest("o polkit só deixa iniciar estas unidades, numa sessão local ativa"):
                 machine.fail("su bob -s /bin/sh -c 'systemctl start --no-ask-password greetd-switch@x-1.service'")
