@@ -648,6 +648,21 @@
             alice = of("alice")[0]
             assert fg() == "1", fg()
 
+            # Os pedidos de desbloqueio do logind (sinal Unlock das sessões).
+            machine.succeed(
+                "systemd-run --unit unlock-monitor -p StandardOutput=file:/tmp/ctl/unlocks "
+                + "stdbuf -oL busctl --system --match \"type='signal',interface='org.freedesktop.login1.Session',member='Unlock'\" monitor"
+            )
+            machine.wait_for_unit("unlock-monitor.service")
+
+            def unlocks():
+                return machine.succeed("grep -o 'Path=[^ ]*' /tmp/ctl/unlocks || true").split()
+
+            def path(session):
+                return machine.succeed(
+                    f"busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s {session}"
+                ).split()[1].strip('"')
+
             with subtest("troca: segunda tela de login num VT novo, e o bob entra"):
                 assert trigger(1) == "0", machine.succeed("cat /tmp/ctl/stderr")
                 machine.wait_for_unit(f"greetd-switch@{alice}-1.service")
@@ -661,6 +676,8 @@
                     timeout=60,
                 )
                 machine.succeed(f"test ! -e /run/greetd-switch/{alice}-1")
+                # O bob não tinha outra sessão: ninguém foi desbloqueado.
+                assert unlocks() == [], unlocks()
 
             with subtest("tela de login ociosa: a próxima troca volta a ela"):
                 machine.succeed("touch /tmp/ctl/idle")
@@ -693,6 +710,9 @@
                 machine.wait_until_succeeds(f"systemctl show -p ActiveState --value greetd-switch@{bob}-1.service | grep -qx inactive", timeout=60)
                 assert fg() == "1", f"o seat foi para o VT {fg()}, não para a sessão da alice"
                 assert of("bob") == [bob], sessions()
+                # A alice já digitou a senha no greeter: a sessão dela é desbloqueada.
+                machine.wait_until_succeeds("grep -q Path= /tmp/ctl/unlocks", timeout=30)
+                assert unlocks() == [f"Path={path(alice)}"], unlocks()
 
             with subtest("o polkit só deixa iniciar estas unidades, numa sessão local ativa"):
                 machine.fail("su bob -s /bin/sh -c 'systemctl start --no-ask-password greetd-switch@x-1.service'")

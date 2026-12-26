@@ -21,6 +21,15 @@
 # vai para a sessão que pediu a troca (o <sessão> do nome da instância). Se
 # nenhuma das duas existe, a tela de login fica.
 #
+# Quem volta à própria conta já digitou a senha no greeter: não precisa
+# digitá-la de novo na tela bloqueada. As sessões abertas nestas instâncias
+# usam o serviço PAM `greetd-switch` (o do greetd, mais um passo de sessão):
+# ao abrir a sessão, depois de autenticar, o `greetd-switch-unlock` pede ao
+# logind que desbloqueie as outras sessões dessa pessoa no seat, como o GDM
+# faz. A Noctalia atende ao sinal Unlock do logind e tira a tela de
+# bloqueio. Uma senha errada não chega a abrir sessão, e nada é
+# desbloqueado.
+#
 # Iniciar a instância passa pelo polkit: a regra abaixo deixa só o `start`
 # destas unidades, e só para quem tem uma sessão local ativa. Voltar a uma
 # tela de login ociosa é um `loginctl activate`, que o logind já permite à
@@ -89,6 +98,7 @@
               switch = true;
             };
             default_session.command = "${lib.getExe greeter} ${instance} ${cfg.settings.default_session.command}";
+            general.service = "greetd-switch";
           }
         );
 
@@ -102,6 +112,28 @@
         ${pkgs.gnused}/bin/sed "s|@instance@|$instance|" ${greetdConfig "@instance@"} > "$config"
         exec ${cfg.package}/bin/greetd --config "$config"
       '';
+
+      # pam_exec, como root, ao abrir e fechar a sessão; o PAM_USER já se
+      # autenticou. A sessão nova (XDG_SESSION_ID, do pam_systemd) fica de
+      # fora.
+      unlock = pkgs.writeShellApplication {
+        name = "greetd-switch-unlock";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.jq
+        ];
+        text = ''
+          [[ ''${PAM_TYPE:-} == open_session && -n ''${PAM_USER:-} ]] || exit 0
+          tty=''${PAM_TTY:-}
+          for id in $(loginctl list-sessions --json=short |
+            jq -r --arg user "$PAM_USER" --arg seat "''${XDG_SEAT:-seat0}" \
+              --arg self "''${XDG_SESSION_ID:-}" --arg tty "''${tty#/dev/}" \
+              '.[] | select(.user == $user and .class == "user" and .seat == $seat and
+                .session != $self and .tty != $tty) | .session'); do
+            loginctl unlock-session "$id" || true
+          done
+        '';
+      };
 
       switchUser = pkgs.writeShellApplication {
         name = "greetd-switch-user";
@@ -160,6 +192,11 @@
       };
 
       systemd.tmpfiles.rules = [ "d /run/greetd-switch 0755 root root -" ];
+
+      security.pam.services.greetd-switch.text = lib.mkForce ''
+        ${config.security.pam.services.greetd.text}
+        session optional ${config.security.pam.package}/lib/security/pam_exec.so quiet ${lib.getExe unlock}
+      '';
 
       security.polkit.extraConfig = ''
         polkit.addRule(function (action, subject) {
