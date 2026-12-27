@@ -53,7 +53,8 @@
 # sessão antes da leitura e confere de novo depois dela, junto com o greeter
 # ainda na frente do seat; se algo mudou, responde failed sem desbloquear. Ela
 # para a leitura se o greeter sair da frente, e no máximo 3 leituras erradas
-# a cada 2 minutos valem para a conta, somadas entre as execuções.
+# a cada 2 minutos valem para a conta, somadas entre as execuções; desbloquear
+# a sessão da conta (pela senha ou pela digital) zera a contagem.
 #
 # Iniciar a instância passa pelo polkit: a regra abaixo deixa só o `start`
 # destas unidades, e só para quem tem uma sessão local ativa. Voltar a uma
@@ -264,6 +265,31 @@
                 ;;
             esac
           done
+        '';
+      };
+
+      # Como root, sempre: quando uma sessão é desbloqueada (a tela de bloqueio
+      # tira o LockedHint), zera as leituras erradas da conta. Quem provou
+      # quem é, pela senha ou pela digital, volta a ter as três leituras.
+      fprintReset = pkgs.writeShellApplication {
+        name = "greetd-switch-fprint-reset";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.jq
+          pkgs.coreutils
+          pkgs.gnused
+        ];
+        text = ''
+          busctl monitor --system --json=short \
+            --match "type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.freedesktop.login1.Session'" |
+            jq --unbuffered -r 'select(.payload.data[1].LockedHint.data == false) | .path' |
+            while IFS= read -r path; do
+              user=$(busctl --system get-property org.freedesktop.login1 "$path" org.freedesktop.login1.Session Name 2>/dev/null |
+                sed -n 's/^s "\(.*\)"$/\1/p') || continue
+              if [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+                rm -f ${fprintFailDir}/"$user"
+              fi
+            done
         '';
       };
 
@@ -517,6 +543,17 @@
             # depois do fim, e lê a palavra final.
             # Não fica esperando um dedo para sempre.
             RuntimeMaxSec = "5min";
+          };
+        };
+
+        systemd.services.greetd-switch-fprint-reset = {
+          description = "Reset the greeter's fingerprint attempts when a session is unlocked";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "systemd-logind.service" ];
+          serviceConfig = {
+            ExecStart = lib.getExe fprintReset;
+            Restart = "always";
+            RestartSec = "2s";
           };
         };
 

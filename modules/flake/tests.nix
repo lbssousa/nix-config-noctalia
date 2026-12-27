@@ -818,7 +818,12 @@
                 assert machine.succeed("stat -c %a:%G /run/greetd-switch-fprint/alice").strip() == "640:greeter"
                 # Escolher a conta de novo não dá outras três leituras.
                 assert offer("alice") == ["exhausted"], machine.succeed("cat /tmp/ctl/fprint-out")
-                machine.succeed("rm -f /run/greetd-switch-fprint-fails/alice")
+                # A alice desbloqueia a sessão (pela senha, na tela de bloqueio):
+                # a contagem zera.
+                machine.wait_for_unit("greetd-switch-fprint-reset.service")
+                for hint in ("true", "false"):
+                    machine.succeed(f"busctl call org.freedesktop.login1 {path(alice)} org.freedesktop.login1.Session SetLockedHint b {hint}")
+                machine.wait_until_succeeds("test ! -e /run/greetd-switch-fprint-fails/alice", timeout=30)
                 # Sem sessão aberta: nada a destrancar, e a resposta chega mesmo
                 # com a unidade terminando antes de o cliente ler.
                 assert offer("carol") == ["unavailable"], machine.succeed("cat /tmp/ctl/fprint-out")
