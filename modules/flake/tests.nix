@@ -293,6 +293,9 @@
                     with open("/tmp/ctl/fprint-out", "w") as f:
                         f.write(run.stdout)
             else:
+                # O bob entra uma vez; quando ele sai, esta tela de login fica
+                # ociosa.
+                open("/tmp/ctl/idle", "w").close()
                 user, cmd = "bob", ["sleep", "5"]
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.connect(os.environ["GREETD_SOCK"])
@@ -738,18 +741,20 @@
                 machine.wait_until_succeeds("loginctl list-sessions | grep -q bob", timeout=60)
                 assert fg() != "1", fg()
 
-            with subtest("a sessão do bob acaba: o seat volta à alice e a instância some"):
-                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=60)
+            with subtest("o bob sai da conta: a tela de login fica no VT dele"):
+                machine.wait_until_succeeds("! loginctl list-sessions --json=short | jq -e 'any(.[]; .user == \"bob\" and .class == \"user\")'", timeout=60)
                 machine.wait_until_succeeds(
-                    f"systemctl show -p ActiveState --value greetd-switch@{alice}-1.service | grep -qx inactive",
+                    "loginctl list-sessions --json=short | jq -e 'any(.[]; .class == \"greeter\" and .tty != \"tty1\")'",
                     timeout=60,
                 )
-                machine.succeed(f"test ! -e /run/greetd-switch/{alice}-1")
+                assert fg() != "1", fg()
+                machine.succeed(f"systemctl is-active greetd-switch@{alice}-1.service")
                 # O bob não tinha outra sessão: ninguém foi desbloqueado.
                 assert unlocks() == [], unlocks()
 
             with subtest("tela de login ociosa: a próxima troca volta a ela"):
-                machine.succeed("touch /tmp/ctl/idle")
+                machine.succeed("chvt 1")
+                machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
                 assert trigger(2) == "0", machine.succeed("cat /tmp/ctl/stderr")
                 machine.wait_until_succeeds("test $(fgconsole) != 1", timeout=60)
                 machine.wait_until_succeeds("test -n \"$(loginctl list-sessions --json=short | jq -r '.[] | select(.class == \"greeter\") | .session')\"", timeout=60)

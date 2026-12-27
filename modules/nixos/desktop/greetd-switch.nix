@@ -11,15 +11,15 @@
 # A outra pessoa entra nesse VT; quem saiu volta pelo VT da sua sessão
 # (Ctrl+Alt+F1) e desbloqueia.
 #
-# Quando a sessão aberta no VT novo termina, o greetd chamaria o greeter de
-# novo. O `greetd-switch-greeter` vê que a instância já teve uma sessão,
-# devolve o seat e sai sem abrir outra; o greetd então encerra ("greeter
-# exited without creating a session"), e a instância some. O seat vai para
-# a outra sessão de quem entrou por último neste VT, se houver: o Umbriel
-# recusa uma segunda sessão do mesmo usuário, então quem volta à própria
-# conta pela tela de login cai na sessão que já tinha, como no GDM. Senão,
-# vai para a sessão que pediu a troca (o <sessão> do nome da instância). Se
-# nenhuma das duas existe, a tela de login fica.
+# Quando a sessão aberta no VT novo termina, o greetd chama o greeter de
+# novo, pelo `greetd-switch-greeter`. Se quem entrou por último neste VT já
+# tinha outra sessão no seat, o seat vai para ela e a instância some (o
+# greeter sai sem abrir sessão, o greetd encerra com "greeter exited without
+# creating a session"): o Umbriel recusa uma segunda sessão do mesmo
+# usuário, então quem volta à própria conta pela tela de login cai na
+# sessão que já tinha, como no GDM. Senão (a pessoa saiu da conta), a tela de
+# login fica neste VT, como no GDM; quem pediu a troca volta por ela, com a
+# senha ou a digital, e a próxima troca reaproveita essa tela ociosa.
 #
 # Quem volta à própria conta já digitou a senha no greeter: não precisa
 # digitá-la de novo na tela bloqueada. As sessões abertas nestas instâncias
@@ -343,10 +343,9 @@
             user=$(sqlite3 -readonly /var/lib/lastlog/lastlog2.db \
               "SELECT Name FROM Lastlog2 WHERE TTY = 'tty$vt' AND Name != '$(id -un)' AND Time >= $since ORDER BY Time DESC LIMIT 1" ||
               true)
-            seat=$(loginctl show-session "''${instance%-*}" -p Seat --value 2>/dev/null || true)
+            seat=''${XDG_SEAT:-$(loginctl show-session "''${instance%-*}" -p Seat --value 2>/dev/null || true)}
             # Se essa pessoa já tinha uma sessão no seat (o compositor recusa
-            # uma segunda, e a nova acaba na hora), é para ela que o seat vai;
-            # senão, volta a quem pediu a troca.
+            # uma segunda, e a nova acaba na hora), é para ela que o seat vai.
             target=
             if [[ -n $user && -n $seat ]]; then
               # A mesma política da digital e da senha: só uma sessão inequívoca.
@@ -355,7 +354,8 @@
                 target=''${found[0]}
               fi
             fi
-            if loginctl activate "''${target:-''${instance%-*}}"; then
+            # Senão, a tela de login fica.
+            if [[ -n $target ]] && loginctl activate "$target"; then
               exit 0
             fi
           fi
