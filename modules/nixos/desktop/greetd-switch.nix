@@ -31,18 +31,29 @@
 # desbloqueado.
 #
 # Digital no greeter: quem já tem sessão aberta no seat aparece com um cadeado
-# na lista de usuários do greeter e, ao ser escolhido, pode desbloquear essa
-# sessão pela digital, ao lado da senha, como na tela de bloqueio. O greeter
-# ([auth] fingerprint_unlock_command) roda o `greetd-switch-fprint <usuário>`,
-# que inicia a `greetd-switch-fprint@<usuário>`: como root, ela roda o
-# fprintd-verify desse usuário (até 3 leituras) e, se a digital bater,
-# desbloqueia e ativa a sessão dele. O greeter não pode verificar a digital de
-# outra pessoa no fprintd, nem o greetd conduzir duas autenticações ao mesmo
-# tempo, daí a unidade. Ela só age para uma sessão do usuário já aberta neste
-# seat, e o polkit só deixa o usuário do greeter, numa sessão local ativa,
-# iniciá-la ou pará-la. O cliente repassa ao greeter, linha a linha, o que a
-# unidade escreve em /run/greetd-switch-fprint/<usuário>: ready, retry,
-# no-match, exhausted, unavailable ou matched.
+# na lista de usuários do greeter ([auth] show_open_sessions) e, ao ser
+# escolhido, pode desbloquear essa sessão pela digital, ao lado da senha, como
+# na tela de bloqueio. O greeter ([auth] fingerprint_unlock_command) roda o
+# `greetd-switch-fprint <usuário>`, que reinicia a
+# `greetd-switch-fprint@<usuário>`: como root, ela roda o fprintd-verify desse
+# usuário e, se a digital bater, traz a sessão dele para a frente e a
+# desbloqueia. O greeter não pode verificar a digital de outra pessoa no
+# fprintd, nem o greetd conduzir duas autenticações ao mesmo tempo, daí a
+# unidade. O cliente repassa ao greeter, linha a linha, o que a unidade
+# escreve em /run/greetd-switch-fprint/<usuário>: ready, retry, no-match,
+# exhausted, unavailable, failed (a digital bateu, mas a sessão não voltou)
+# ou matched (a sessão está na frente e desbloqueada).
+#
+# Para onde se volta é uma política só (`sessionPolicy`), a mesma da senha
+# digitada no greeter: uma sessão da pessoa neste seat, da classe user, local,
+# gráfica (wayland ou x11) e ainda aberta (active ou online). Se houver
+# exatamente uma, é ela; com nenhuma ou com duas, nada é desbloqueado (a
+# pessoa digita a senha na tela bloqueada). A digital só vale no seat0, onde
+# o greetd roda: o polkit e o cliente recusam outro seat. A unidade escolhe a
+# sessão antes da leitura e confere de novo depois dela, junto com o greeter
+# ainda na frente do seat; se algo mudou, responde failed sem desbloquear. Ela
+# para a leitura se o greeter sair da frente, e no máximo 3 leituras erradas
+# a cada 2 minutos valem para a conta, somadas entre as execuções.
 #
 # Iniciar a instância passa pelo polkit: a regra abaixo deixa só o `start`
 # destas unidades, e só para quem tem uma sessão local ativa. Voltar a uma
@@ -61,12 +72,23 @@
       cfg = config.services.greetd;
       greeterUser = cfg.settings.default_session.user;
       fprintDir = "/run/greetd-switch-fprint";
+      # As leituras erradas recentes de cada conta: só do root.
+      fprintFailDir = "/run/greetd-switch-fprint-fails";
       fprintAttempts = 3;
+      fprintWindowSec = 120;
+      # O cliente desiste um pouco depois do RuntimeMaxSec da unidade.
+      fprintClientTimeoutSec = 330;
+      greeterGroup = config.users.users.${greeterUser}.group;
+      fprintSeat = "seat0";
 
-      # Como root, na greetd-switch-fprint@<usuário> (%I). Escreve o andamento
-      # em ${fprintDir}/<usuário>, que a ExecStartPre deixou vazio.
-      fprintVerify = pkgs.writeShellApplication {
-        name = "greetd-switch-fprint-verify";
+      # A política de para onde se volta, sobre a lista que `sessionsJson`
+      # monta: os ids das sessões de $uid em $seat da classe user, locais,
+      # gráficas e ainda abertas, menos $except e a do VT $tty.
+      sessionPolicy = ./greetd-switch-sessions.jq;
+
+      # greetd-switch-sessions <usuário> <seat> [sessão a excluir] [tty a excluir]
+      sessions = pkgs.writeShellApplication {
+        name = "greetd-switch-sessions";
         runtimeInputs = [
           pkgs.systemd
           pkgs.jq
@@ -74,20 +96,125 @@
         ];
         text = ''
           user=$1
-          out=${fprintDir}/$user
-          say() { printf '%s\n' "$1" >> "$out"; }
-          seat=seat0
-          session=$(loginctl list-sessions --json=short |
-            jq -r --arg user "$user" --arg seat "$seat" \
-              'first(.[] | select(.user == $user and .class == "user" and .seat == $seat) | .session) // empty')
-          if [[ -z $session ]]; then
-            say unavailable
-            exit 0
+          seat=$2
+          uid=$(id -u -- "$user" 2>/dev/null) || exit 0
+          # O list-sessions não traz estado, origem nem tipo: um show-session por candidata.
+          list=$(loginctl list-sessions --json=short)
+          for id in $(jq -r --argjson uid "$uid" --arg seat "$seat" \
+            '.[] | select(.uid == $uid and .class == "user" and .seat == $seat) | .session' <<<"$list"); do
+            props=$(loginctl show-session "$id" -p State -p Remote -p Type 2>/dev/null) || continue
+            jq -c --arg id "$id" --argjson list "$list" -R -s '
+              (split("\n") | map(select(contains("=")) | split("=") | {(.[0] | ascii_downcase): (.[1:] | join("="))}) | add) as $p
+              | ($list[] | select(.session == $id)) + $p' <<<"$props"
+          done | jq -r -s --argjson uid "$uid" --arg seat "$seat" --arg except "''${3:-}" --arg tty "''${4:-}" \
+            -f ${sessionPolicy}
+        '';
+      };
+
+      # ExecStartPre, como root: confere o nome da conta e deixa o arquivo de
+      # andamento vazio antes de o `systemctl restart` do cliente voltar, para
+      # que ele não leia nada de uma execução anterior.
+      fprintPrepare = pkgs.writeShellApplication {
+        name = "greetd-switch-fprint-prepare";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          user=$1
+          # O %I vem desfeito do nome da unidade: nada de "/", "." ou opções.
+          if [[ ! $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || ! id -u -- "$user" >/dev/null 2>&1; then
+            echo "greetd-switch-fprint: not a user name: $user" >&2
+            exit 1
           fi
-          for _ in $(seq ${toString fprintAttempts}); do
+          install -d -m 0750 -o root -g ${greeterGroup} ${fprintDir}
+          install -d -m 0700 -o root -g root ${fprintFailDir}
+          install -m 0640 -o root -g ${greeterGroup} /dev/null ${fprintDir}/"$user"
+        '';
+      };
+
+      # Como root, na greetd-switch-fprint@<usuário> (%I), depois do fprintPrepare.
+      fprintVerify = pkgs.writeShellApplication {
+        name = "greetd-switch-fprint-verify";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.coreutils
+          sessions
+        ];
+        text = ''
+          user=$1
+          [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || exit 1
+          seat=${fprintSeat}
+          out=${fprintDir}/$user
+          fails=${fprintFailDir}/$user
+          finished=
+          say() { printf '%s\n' "$1" >> "$out"; }
+          finish() {
+            finished=1
+            say "$1"
+            exit 0
+          }
+          # Toda execução termina com uma palavra final, para o cliente não esperar à toa.
+          trap '[[ -n $finished ]] || say unavailable' EXIT
+
+          # A sessão para onde voltar: exatamente uma.
+          target() {
+            local found
+            mapfile -t found < <(greetd-switch-sessions "$user" "$seat")
+            if (( ''${#found[@]} == 1 )); then
+              printf '%s\n' "''${found[0]}"
+            fi
+          }
+          # Um greeter na frente do seat: ninguém trocou de VT.
+          greeterInFront() {
+            local active
+            active=$(loginctl show-seat "$seat" -p ActiveSession --value 2>/dev/null) || return 1
+            [[ -n $active && $(loginctl show-session "$active" -p Class --value 2>/dev/null) == greeter ]]
+          }
+          recentFails() {
+            local now t count=0
+            now=$(date +%s)
+            if [[ -f $fails ]]; then
+              while read -r t; do
+                if (( now - t < ${toString fprintWindowSec} )); then
+                  count=$((count + 1))
+                fi
+              done < "$fails"
+            fi
+            echo "$count"
+          }
+          recordFail() {
+            local now t
+            now=$(date +%s)
+            {
+              if [[ -f $fails ]]; then
+                while read -r t; do
+                  if (( now - t < ${toString fprintWindowSec} )); then
+                    echo "$t"
+                  fi
+                done < "$fails"
+              fi
+              echo "$now"
+            } > "$fails.new"
+            mv "$fails.new" "$fails"
+          }
+
+          session=$(target)
+          if [[ -z $session ]] || ! greeterInFront; then
+            finish unavailable
+          fi
+
+          busy=0
+          while :; do
+            if (( $(recentFails) >= ${toString fprintAttempts} )); then
+              finish exhausted
+            fi
             result=
-            # fprintd-verify: "Verify started!", depois "Verify result: <resultado> (done)".
-            while IFS= read -r line; do
+            # fprintd-verify, sem tradução: "Verify started!", depois
+            # "Verify result: <resultado> (done)".
+            exec 3< <(exec env LC_ALL=C stdbuf -oL ${config.services.greetd.switchUser.fingerprintVerifier} -f any -- "$user" 2>&1)
+            verifier=$!
+            # Se o greeter sair da frente (outro VT), a leitura para.
+            ( while sleep 1; do greeterInFront || { kill "$verifier" 2>/dev/null; exit 0; }; done ) &
+            watcher=$!
+            while IFS= read -r line <&3; do
               case $line in
                 "Verify started!"*) say ready ;;
                 *verify-match*) result=match ;;
@@ -95,24 +222,48 @@
                 *verify-retry-scan* | *verify-swipe-too-short* | *verify-finger-not-centered* | *verify-remove-and-retry*)
                   say retry
                   ;;
+                # A tela de bloqueio que pediu a troca pode ainda estar soltando o leitor.
+                *AlreadyInUse*) result=busy ;;
               esac
-            done < <(stdbuf -oL ${config.services.greetd.switchUser.fingerprintVerifier} -f any "$user" 2>&1)
+            done
+            exec 3<&-
+            kill "$watcher" 2>/dev/null || true
+            wait "$watcher" 2>/dev/null || true
             case $result in
               match)
-                loginctl unlock-session "$session" || true
-                loginctl activate "$session" || true
-                say matched
-                exit 0
+                rm -f "$fails"
+                # Confere de novo o destino e o greeter, traz a sessão para a
+                # frente, confirma que o seat foi para ela e só então desbloqueia:
+                # nunca uma sessão desbloqueada atrás de outra.
+                if [[ $(target) != "$session" ]] || ! greeterInFront; then
+                  finish failed
+                fi
+                loginctl activate "$session" || finish failed
+                for _ in $(seq 20); do
+                  [[ $(loginctl show-seat "$seat" -p ActiveSession --value 2>/dev/null) == "$session" ]] && break
+                  sleep 0.1
+                done
+                [[ $(loginctl show-seat "$seat" -p ActiveSession --value 2>/dev/null) == "$session" ]] || finish failed
+                loginctl unlock-session "$session" || finish failed
+                finish matched
                 ;;
-              no-match) say no-match ;;
+              no-match)
+                recordFail
+                say no-match
+                ;;
+              busy)
+                busy=$((busy + 1))
+                if (( busy > 3 )); then
+                  finish unavailable
+                fi
+                sleep 1
+                ;;
               *)
-                # Sem leitor, sem digital cadastrada ou um erro do fprintd.
-                say unavailable
-                exit 0
+                # Sem leitor, sem digital cadastrada, um erro do fprintd, ou o greeter saiu da frente.
+                finish unavailable
                 ;;
             esac
           done
-          say exhausted
         '';
       };
 
@@ -125,18 +276,47 @@
         ];
         text = ''
           user=$1
-          unit="greetd-switch-fprint@$(systemd-escape -- "$user").service"
-          trap 'systemctl stop --no-block --no-ask-password "$unit" 2>/dev/null; exit 0' TERM INT HUP
-          if ! systemctl start --no-ask-password "$unit"; then
+          if [[ ''${XDG_SEAT:-${fprintSeat}} != ${fprintSeat} ]]; then
             echo unavailable
             exit 0
           fi
-          while IFS= read -r word; do
-            echo "$word"
-            case $word in
-              matched | exhausted | unavailable) break ;;
-            esac
-          done < <(tail -n +1 -F "${fprintDir}/$user" 2>/dev/null)
+          unit="greetd-switch-fprint@$(systemd-escape -- "$user").service"
+          tailpid=
+          trap '[[ -z $tailpid ]] || kill "$tailpid" 2>/dev/null || true' EXIT
+          trap 'systemctl stop --no-block --no-ask-password "$unit" 2>/dev/null || true; exit 0' TERM INT HUP
+          # Uma execução nova a cada pedido: o ExecStartPre esvazia o arquivo
+          # antes de o restart voltar, e nada de um pedido anterior é lido.
+          if ! systemctl restart --no-ask-password "$unit" 2>/dev/null; then
+            echo unavailable
+            exit 0
+          fi
+          exec 3< <(exec tail -n +1 -F "${fprintDir}/$user" 2>/dev/null)
+          tailpid=$!
+          deadline=$((SECONDS + ${toString fprintClientTimeoutSec}))
+          ended=0
+          while (( SECONDS < deadline )); do
+            if IFS= read -r -t 1 word <&3; then
+              echo "$word"
+              case $word in
+                matched | failed | exhausted | unavailable) exit 0 ;;
+              esac
+            else
+              status=$?
+              if systemctl is-active --quiet "$unit"; then
+                ended=0
+              else
+                # A unidade acabou: a palavra final já estaria no arquivo. Mais um instante, e desiste.
+                ended=$((ended + 1))
+                if (( ended >= 3 )); then
+                  break
+                fi
+              fi
+              if (( status <= 128 )); then
+                sleep 1
+              fi
+            fi
+          done
+          echo unavailable
         '';
       };
       toml = pkgs.formats.toml { };
@@ -169,9 +349,11 @@
             # senão, volta a quem pediu a troca.
             target=
             if [[ -n $user && -n $seat ]]; then
-              target=$(loginctl list-sessions --json=short |
-                jq -r --arg user "$user" --arg seat "$seat" --arg tty "tty$vt" \
-                  'first(.[] | select(.user == $user and .class == "user" and .seat == $seat and .tty != $tty) | .session) // empty')
+              # A mesma política da digital e da senha: só uma sessão inequívoca.
+              mapfile -t found < <(${lib.getExe sessions} "$user" "$seat" "" "tty$vt")
+              if (( ''${#found[@]} == 1 )); then
+                target=''${found[0]}
+              fi
             fi
             if loginctl activate "''${target:-''${instance%-*}}"; then
               exit 0
@@ -208,24 +390,22 @@
       '';
 
       # pam_exec, como root, ao abrir e fechar a sessão; o PAM_USER já se
-      # autenticou. A sessão nova (XDG_SESSION_ID, do pam_systemd) fica de
-      # fora.
+      # autenticou. A sessão nova (XDG_SESSION_ID, do pam_systemd) e a do VT
+      # dela ficam de fora. Mesma política da digital: só uma sessão
+      # inequívoca é desbloqueada; com duas, nenhuma.
       unlock = pkgs.writeShellApplication {
         name = "greetd-switch-unlock";
         runtimeInputs = [
           pkgs.systemd
-          pkgs.jq
+          sessions
         ];
         text = ''
           [[ ''${PAM_TYPE:-} == open_session && -n ''${PAM_USER:-} ]] || exit 0
           tty=''${PAM_TTY:-}
-          for id in $(loginctl list-sessions --json=short |
-            jq -r --arg user "$PAM_USER" --arg seat "''${XDG_SEAT:-seat0}" \
-              --arg self "''${XDG_SESSION_ID:-}" --arg tty "''${tty#/dev/}" \
-              '.[] | select(.user == $user and .class == "user" and .seat == $seat and
-                .session != $self and .tty != $tty) | .session'); do
-            loginctl unlock-session "$id" || true
-          done
+          mapfile -t found < <(greetd-switch-sessions "$PAM_USER" "''${XDG_SEAT:-seat0}" "''${XDG_SESSION_ID:-}" "''${tty#/dev/}")
+          if (( ''${#found[@]} == 1 )); then
+            loginctl unlock-session "''${found[0]}" || true
+          fi
         '';
       };
 
@@ -297,18 +477,21 @@
           description = "Unlock %I's open session by fingerprint, for the greeter";
           restartIfChanged = false;
           serviceConfig = {
-            ExecStartPre = [
-              "${pkgs.coreutils}/bin/install -d -m 0755 ${fprintDir}"
-              "${pkgs.coreutils}/bin/install -m 0644 /dev/null ${fprintDir}/%I"
-            ];
+            # O nome vem do usuário do greeter: o script confere antes de usar.
+            ExecStartPre = "${lib.getExe fprintPrepare} %I";
             ExecStart = "${lib.getExe fprintVerify} %I";
-            ExecStopPost = "${pkgs.coreutils}/bin/rm -f ${fprintDir}/%I";
+            # O arquivo fica até a próxima execução: o cliente pode chegar
+            # depois do fim, e lê a palavra final.
             # Não fica esperando um dedo para sempre.
             RuntimeMaxSec = "5min";
           };
         };
 
-        systemd.tmpfiles.rules = [ "d /run/greetd-switch 0755 root root -" ];
+        systemd.tmpfiles.rules = [
+          "d /run/greetd-switch 0755 root root -"
+          "d ${fprintDir} 0750 root ${greeterGroup} -"
+          "d ${fprintFailDir} 0700 root root -"
+        ];
 
         security.pam.services.greetd-switch.text = lib.mkForce ''
           ${config.security.pam.services.greetd.text}
@@ -326,9 +509,10 @@
           });
           polkit.addRule(function (action, subject) {
             if (action.id == "org.freedesktop.systemd1.manage-units" &&
-                (action.lookup("verb") == "start" || action.lookup("verb") == "stop") &&
-                /^greetd-switch-fprint@[^\/]+\.service$/.test(action.lookup("unit")) &&
-                subject.user == "${greeterUser}" && subject.local && subject.active) {
+                ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0 &&
+                /^greetd-switch-fprint@[a-z_]([a-z0-9_]|\\x2d)*\.service$/.test(action.lookup("unit")) &&
+                subject.user == "${greeterUser}" && subject.local && subject.active &&
+                subject.seat == "${fprintSeat}") {
               return polkit.Result.YES;
             }
           });

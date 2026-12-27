@@ -22,9 +22,13 @@
             # Caps Lock = Esc, Shift + Caps Lock = Caps Lock (core/locale.nix).
             options = "caps:escape_shifted_capslock";
           };
-          # Quem já tem sessão aberta destranca com a digital no greeter
-          # (desktop/greetd-switch.nix; patch do greeter no fork).
-          auth.fingerprint_unlock_command = "/run/current-system/sw/bin/greetd-switch-fprint";
+          # Quem já tem sessão aberta aparece com um cadeado e destranca com a
+          # digital no greeter (desktop/greetd-switch.nix; patch do greeter no
+          # fork). Máquina pessoal: mostrar quem está conectado é aceitável.
+          auth = {
+            show_open_sessions = true;
+            fingerprint_unlock_command = "/run/current-system/sw/bin/greetd-switch-fprint";
+          };
           appearance = {
             # Patch do PR noctalia-greeter#131 (ver modules/flake/packages.nix):
             # mostra o nome completo (AccountsService RealName/GECOS).

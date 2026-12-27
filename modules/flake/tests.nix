@@ -320,12 +320,47 @@
                 response = user if reply["auth_message_type"] in ("secret", "visible") else None
                 reply = request({"type": "post_auth_message_response", "response": response})
             assert reply["type"] == "success", reply
-            reply = request({"type": "start_session", "cmd": cmd, "env": []})
+            # Como o greeter de verdade: uma sessão gráfica.
+            reply = request({"type": "start_session", "cmd": cmd, "env": ["XDG_SESSION_TYPE=wayland"]})
             assert reply["type"] == "success", reply
           '';
     in
     {
       legacyPackages.tests = {
+        # A política de para onde o greetd-switch volta, sobre listas montadas à mão.
+        greetd-switch-sessions =
+          pkgs.runCommand "greetd-switch-sessions" { nativeBuildInputs = [ pkgs.jq ]; }
+            ''
+              s() { jq -n --arg id "$1" --argjson uid "$2" --arg seat "$3" --arg state "$4" --arg type "$5" --arg remote "''${6:-no}" --arg tty "''${7:-}" \
+                '{session: $id, uid: $uid, user: "u\($uid)", seat: $seat, class: "user", tty: (if $tty == "" then null else $tty end), state: $state, type: $type, remote: $remote}'; }
+              pick() { # pick <uid> <seat> <except> <tty> <sessões...>
+                local uid=$1 seat=$2 except=$3 tty=$4
+                shift 4
+                printf '%s\n' "$@" | jq -s . | jq -r --argjson uid "$uid" --arg seat "$seat" --arg except "$except" --arg tty "$tty" \
+                  -f ${../nixos/desktop/greetd-switch-sessions.jq} | paste -sd' '
+              }
+              expect() { # expect <o que sai> <descrição> <args do pick...>
+                local want=$1 what=$2
+                shift 2
+                got=$(pick "$@")
+                if [ "$got" != "$want" ]; then
+                  echo "FAIL: $what: queria '$want', veio '$got'" >&2
+                  exit 1
+                fi
+              }
+              expect "1" "uma sessão no seat0" 1000 seat0 "" "" "$(s 1 1000 seat0 online wayland)"
+              expect "" "só no seat1, greeter no seat0" 1000 seat0 "" "" "$(s 1 1000 seat1 online wayland)"
+              expect "1" "seat0 e seat1: só a do seat0" 1000 seat0 "" "" "$(s 1 1000 seat0 online wayland)" "$(s 2 1000 seat1 active wayland)"
+              expect "2" "uma encerrando, outra aberta: a aberta" 1000 seat0 "" "" "$(s 1 1000 seat0 closing wayland)" "$(s 2 1000 seat0 online wayland)"
+              expect "1 2" "duas abertas: ambíguo, as duas saem" 1000 seat0 "" "" "$(s 1 1000 seat0 online wayland)" "$(s 2 1000 seat0 active x11)"
+              expect "" "login de texto num VT" 1000 seat0 "" "" "$(s 1 1000 seat0 online tty)"
+              expect "" "sessão remota" 1000 seat0 "" "" "$(s 1 1000 seat0 online wayland yes)"
+              expect "" "de outra conta" 1000 seat0 "" "" "$(s 1 1001 seat0 online wayland)"
+              expect "1" "a nova sessão (except) fica de fora" 1000 seat0 2 "" "$(s 1 1000 seat0 online wayland)" "$(s 2 1000 seat0 online wayland)"
+              expect "2" "a do VT dado fica de fora" 1000 seat0 "" tty1 "$(s 1 1000 seat0 online wayland no tty1)" "$(s 2 1000 seat0 online wayland no tty2)"
+              touch $out
+            '';
+
         homed-password = pkgs.testers.runNixOSTest {
           name = "homed-password";
 
@@ -638,7 +673,13 @@
             services.greetd.switchUser.fingerprintVerifier = "${pkgs.writeShellScript "fake-fprintd-verify" ''
               echo "Verify started!"
               sleep 0.2
-              if [ -e /tmp/ctl/finger-ok ]; then
+              if [ -e /tmp/ctl/finger-away ]; then
+                # Alguém troca de VT enquanto o dedo está no leitor.
+                ${pkgs.kbd}/bin/chvt 1
+                # O logind registra a troca de VT.
+                sleep 1
+                echo "Verify result: verify-match (done)"
+              elif [ -e /tmp/ctl/finger-ok ]; then
                 echo "Verify result: verify-match (done)"
               else
                 echo "Verify result: verify-no-match (done)"
@@ -762,8 +803,31 @@
                 assert offer("alice") == ["ready", "no-match"] * 3 + ["exhausted"], machine.succeed("cat /tmp/ctl/fprint-out")
                 assert unlocks() == before, unlocks()
                 assert fg() == idle_vt, fg()
-                # Sem sessão aberta: nada a destrancar.
+                # O andamento só o grupo do greeter lê.
+                assert machine.succeed("stat -c %a:%G /run/greetd-switch-fprint/alice").strip() == "640:greeter"
+                # Escolher a conta de novo não dá outras três leituras.
+                assert offer("alice") == ["exhausted"], machine.succeed("cat /tmp/ctl/fprint-out")
+                machine.succeed("rm -f /run/greetd-switch-fprint-fails/alice")
+                # Sem sessão aberta: nada a destrancar, e a resposta chega mesmo
+                # com a unidade terminando antes de o cliente ler.
                 assert offer("carol") == ["unavailable"], machine.succeed("cat /tmp/ctl/fprint-out")
+                # Outro seat: só o seat0 tem digital.
+                assert machine.succeed("su greeter -s /bin/sh -c 'XDG_SEAT=seat1 greetd-switch-fprint alice'").split() == ["unavailable"]
+                # Um nome de unidade que, desfeito, sai da pasta ou vira opção: nada é tocado.
+                machine.succeed("echo intacto > /tmp/ctl/probe")
+                machine.fail("systemctl start 'greetd-switch-fprint@..-..-tmp-ctl-probe.service'")
+                machine.fail("systemctl start 'greetd-switch-fprint@\\x2df.service'")
+                assert machine.succeed("cat /tmp/ctl/probe").strip() == "intacto"
+                machine.succeed("test ! -e /run/greetd-switch-fprint/-f")
+                # O seat sai do greeter no meio da leitura: a digital bate, mas
+                # nada é desbloqueado.
+                machine.succeed("touch /tmp/ctl/finger-away")
+                result = offer("alice")
+                assert result[-1] in ("failed", "unavailable"), result
+                machine.succeed("rm /tmp/ctl/finger-away")
+                assert unlocks() == before, unlocks()
+                machine.succeed(f"chvt {idle_vt}")
+                machine.wait_until_succeeds(f"test $(fgconsole) = {idle_vt}", timeout=30)
                 # A digital certa: destranca e devolve o seat à sessão da alice.
                 machine.succeed("touch /tmp/ctl/finger-ok")
                 assert offer("alice") == ["ready", "matched"], machine.succeed("cat /tmp/ctl/fprint-out")
