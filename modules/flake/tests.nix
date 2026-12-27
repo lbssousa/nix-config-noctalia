@@ -281,6 +281,9 @@
                 # Ociosa, como uma tela de login onde ninguém entrou. Faz as vezes
                 # do greeter que oferece a digital: /tmp/ctl/fprint-user diz para
                 # quem, e a saída do cliente vai para /tmp/ctl/fprint-out.
+                # Deixa um processo para trás, como o dbus-daemon do greeter de
+                # verdade: parada a instância, a sessão fica "closing".
+                subprocess.Popen(["sleep", "infinity"], start_new_session=True)
                 while True:
                     try:
                         with open("/tmp/ctl/fprint-user") as f:
@@ -767,6 +770,9 @@
 
             with subtest("quem volta à própria conta pela tela de login cai na sessão que já tinha"):
                 machine.succeed(f"systemctl stop greetd-switch@{alice}-1.service")
+                # O processo que o greeter ocioso deixou não segura a sessão
+                # dele: a próxima troca não cai num VT sem greeter.
+                machine.wait_until_succeeds("! loginctl list-sessions --json=short | jq -e 'any(.[]; .class == \"greeter\")'", timeout=30)
                 machine.succeed("rm -f /tmp/ctl/idle; touch /tmp/ctl/bob-long; chvt 1")
                 machine.wait_until_succeeds("test $(fgconsole) = 1", timeout=30)
                 assert trigger(4) == "0", machine.succeed("cat /tmp/ctl/stderr")

@@ -360,6 +360,9 @@
             fi
           fi
           : > "$state/had-session"
+          # Para o ExecStopPost encerrar esta sessão quando a instância parar.
+          # (O greetd não passa as variáveis do PAM ao greeter: pergunta ao logind.)
+          loginctl show-session self -p Id --value > "$state/session" 2>/dev/null || true
           exec "$@"
         '';
       };
@@ -409,6 +412,31 @@
         '';
       };
 
+      # ExecStopPost, como root: o greeter de uma instância parada pode deixar
+      # um processo (um dbus-daemon) na sessão, que fica "closing", sem
+      # greeter, e segura o VT. Encerra a sessão que o greetd-switch-greeter
+      # anotou, se for mesmo uma sessão de greeter do usuário do greeter (o
+      # arquivo é dele).
+      reapGreeter = pkgs.writeShellApplication {
+        name = "greetd-switch-reap-greeter";
+        runtimeInputs = [
+          pkgs.systemd
+          pkgs.coreutils
+        ];
+        text = ''
+          file=/run/greetd-switch/$1/session
+          [[ -r $file ]] || exit 0
+          id=$(head -c 32 "$file" | tr -dc 0-9a-z)
+          [[ -n $id ]] || exit 0
+          [[ $(loginctl show-session "$id" -p Class --value 2>/dev/null) == greeter ]] || exit 0
+          [[ $(loginctl show-session "$id" -p Name --value 2>/dev/null) == ${greeterUser} ]] || exit 0
+          # O terminate-session sozinho não pega um processo que fugiu do
+          # grupo do líder: SIGKILL em todos os da sessão, e então encerra.
+          loginctl kill-session "$id" --signal=SIGKILL || true
+          loginctl terminate-session "$id" 2>/dev/null || true
+        '';
+      };
+
       switchUser = pkgs.writeShellApplication {
         name = "greetd-switch-user";
         runtimeInputs = [
@@ -426,7 +454,9 @@
           # 1. Uma tela de login ociosa deste seat.
           for id in $(loginctl list-sessions --json=short |
             jq -r --arg seat "$seat" '.[] | select(.class == "greeter" and .seat == $seat) | .session'); do
-            if [[ $(loginctl show-session "$id" -p Active --value) == no ]]; then
+            # Ociosa e de pé: "closing" é uma que já acabou, mas ainda tem
+            # um processo sobrando, sem greeter nenhum.
+            if [[ $(loginctl show-session "$id" -p State --value) == online ]]; then
               exec loginctl activate "$id"
             fi
           done
@@ -465,7 +495,10 @@
             # O greetd sai com 1 quando o greeter encerra sem sessão: é o fim
             # esperado da instância.
             SuccessExitStatus = 1;
-            ExecStopPost = "${pkgs.coreutils}/bin/rm -rf /run/greetd-switch/%i /run/greetd-switch/%i.toml";
+            ExecStopPost = [
+              "${lib.getExe reapGreeter} %i"
+              "${pkgs.coreutils}/bin/rm -rf /run/greetd-switch/%i /run/greetd-switch/%i.toml"
+            ];
             IgnoreSIGPIPE = false;
             SendSIGHUP = true;
             TimeoutStopSec = "30s";
