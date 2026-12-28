@@ -2,9 +2,10 @@
 
   firefox-webapps apply        põe os web apps declarados no taskbartabs.json
                                do perfil (só com o Firefox fechado), cada um no
-                               seu container, e escreve os lançadores
+                               seu container, e escreve os ícones locais e
+                               os lançadores
   firefox-webapps sync         apply, mais os ícones que ainda faltam (rede)
-  firefox-webapps icons        baixa de novo os ícones de todos os web apps
+  firefox-webapps icons        refaz os ícones de todos os web apps (rede)
   firefox-webapps launch <id>  abre o web app
   firefox-webapps list         web apps declarados e o id de cada um
 
@@ -274,11 +275,12 @@ def best_icon(app):
     return best
 
 
-def icons(force=False):
-    """Baixa o ícone de cada web app que não tem um (ou de todos, com force).
+def icons(force=False, network=True):
+    """Põe no perfil o ícone de cada web app que não tem um (ou de todos, com force).
 
+    O declarado como arquivo é copiado; os demais são baixados, se `network`.
     Ícones de uma versão anterior deste script (ICON_VERSION) ou com outra
-    URL declarada são baixados de novo.
+    origem declarada são refeitos.
     """
     done = read_json(ICON_STATE, {})
     for app_id, app in CONFIG["webapps"].items():
@@ -286,6 +288,13 @@ def icons(force=False):
         path = os.path.join(ICONS, tab_id + ".png")
         source = f"{ICON_VERSION}:{app.get('icon') or app['url']}"
         if not force and os.path.exists(path) and done.get(tab_id) == source:
+            continue
+        if (app.get("icon") or "").startswith("/"):
+            with open(app["icon"], "rb") as f:
+                write_atomic(path, f.read())
+            done[tab_id] = source
+            continue
+        if not network:
             continue
         im = best_icon(app)
         if im is None:
@@ -332,6 +341,7 @@ def apply():
             log("Firefox aberto; o registro fica para o próximo boot/login.")
     else:
         registry(ids)
+    icons(network=False)
     launchers(ids)
 
 

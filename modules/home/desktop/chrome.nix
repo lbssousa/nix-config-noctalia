@@ -21,8 +21,9 @@
 # registro de web apps do perfil.
 #
 # A política instala os PWAs em todo perfil do Chrome, e o Chrome não deixa
-# desinstalá-los: nos perfis além do Default, o `chrome-webapps hide` os tira
-# do menu (NoDisplay=true no lançador), sempre que o Chrome escreve os
+# desinstalá-los: nos perfis além do Default (e também nele, para quem usa os
+# web apps do Firefox), o `chrome-webapps hide` os tira do menu
+# (NoDisplay=true no lançador), sempre que o Chrome escreve os
 # lançadores (path unit em ~/.local/share/applications).
 #
 # Para o dono da paleta (my.chrome.themeOwner), as cores da Noctalia: como no
@@ -103,6 +104,7 @@
           chrome = lib.getExe chromeLauncher;
           userDataDir = "${config.xdg.configHome}/google-chrome";
           profile = "Default";
+          hideMain = config.my.webappBrowser != "chrome";
           inherit (cfg) webapps;
         }
       );
@@ -135,7 +137,7 @@
 
         systemd.user = {
           services.chrome-webapps-hide = {
-            Unit.Description = "Oculta os PWAs da política nos outros perfis do Chrome";
+            Unit.Description = "Oculta os PWAs da política que não são do menu";
             Service = {
               Type = "oneshot";
               ExecStart = "${lib.getExe chrome-webapps} hide";

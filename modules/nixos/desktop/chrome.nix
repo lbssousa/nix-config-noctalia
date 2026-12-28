@@ -1,6 +1,6 @@
-# Google Chrome (nixpkgs google-chrome, unfree), navegador padrão de todos os
-# usuários (my.browser em home/base/xdg.nix continua aceitando outro, por
-# usuário). Perfil em ~/.config/google-chrome.
+# Google Chrome (nixpkgs google-chrome, unfree), mais um navegador do sistema; o
+# padrão é o Firefox, salvo my.browser de cada usuário (home/base/xdg.nix).
+# Perfil em ~/.config/google-chrome.
 #
 # Políticas em /etc/opt/chrome/policies/managed (valem para todos os usuários:
 # o Chrome não tem política por usuário no Linux):
@@ -12,12 +12,13 @@
 #    Privacy Sandbox e o relatório de métricas (como no Omarchy: a primeira
 #    abertura vai direto para a janela do navegador);
 #  - os web apps de my.chrome.webapps instalados como PWAs
-#    (WebAppInstallForceList) em todo perfil. Sites que só mostram o manifest
+#    (WebAppInstallForceList) em todo perfil, só se algum usuário tiver
+#    my.webappBrowser = "chrome" (por ora, nenhum); sem a política, o Chrome
+#    desinstala os que ela instalou. Sites que só mostram o manifest
 #    com login (Fotos, Contatos) entram como atalho até o login, e o Chrome
-#    tenta de novo nos inícios seguintes. Só quem tem my.webappBrowser =
-#    "chrome" abre esses PWAs com `webapp <id>` e os atalhos do Umbriel
-#    (home/desktop/chrome.nix); os demais continuam com as Taskbar Tabs do
-#    Firefox, e os PWAs aparecem só no menu de aplicativos.
+#    tenta de novo nos inícios seguintes. Quem tem "chrome" abre esses PWAs com
+#    `webapp <id>` e os atalhos do Umbriel; os demais continuam com as Taskbar
+#    Tabs do Firefox, e os PWAs ficam fora do menu (home/desktop/chrome.nix).
 #
 # Preferências iniciais (initial_preferences, que o Chrome só lê ao lado do
 # binário, por isso dentro do pacote): valem para perfis novos, e o usuário
@@ -41,6 +42,8 @@
     let
       cfg = config.my.chrome;
       keepassxcBrowser = "oboonakemofpalcgghocfoadofidjkkk";
+      # A política vale para a máquina inteira: basta um usuário com os PWAs.
+      pwasEnabled = lib.any (home: home.my.webappBrowser == "chrome") (lib.attrValues config.my.homes);
       policyDir = "opt/chrome/policies/managed";
 
       initialPreferences = pkgs.writeText "initial_preferences" (
@@ -88,7 +91,8 @@
 
         webapps = lib.mkOption {
           description = ''
-            PWAs instalados no Chrome de todos os usuários (WebAppInstallForceList).
+            PWAs instalados no Chrome de todos os usuários (WebAppInstallForceList),
+            se algum deles tiver my.webappBrowser = "chrome".
             `webapp <id>` abre cada um, para quem tem my.webappBrowser = "chrome".
           '';
           type = lib.types.attrsOf (
@@ -154,12 +158,14 @@
             installation_mode = "normal_installed";
             update_url = "https://clients2.google.com/service/update2/crx";
           };
-          WebAppInstallForceList = lib.mapAttrsToList (_: app: {
-            inherit (app) url;
-            default_launch_container = "window";
-            # Só a entrada no menu de aplicativos, sem ícone na área de trabalho.
-            create_desktop_shortcut = false;
-          }) cfg.webapps;
+          WebAppInstallForceList = lib.optionals pwasEnabled (
+            lib.mapAttrsToList (_: app: {
+              inherit (app) url;
+              default_launch_container = "window";
+              # Só a entrada no menu de aplicativos, sem ícone na área de trabalho.
+              create_desktop_shortcut = false;
+            }) cfg.webapps
+          );
         };
 
         # Gravável pelo dono da paleta; "f" (sem "+") preserva a cor entre
@@ -172,17 +178,6 @@
             argument = "{}";
           };
         };
-
-        # Padrão do sistema; cada usuário troca com my.browser, na camada de
-        # defaults do HM (que fica em XDG_CONFIG_DIRS, antes deste arquivo).
-        xdg.mime.defaultApplications = lib.genAttrs [
-          "text/html"
-          "application/xhtml+xml"
-          "x-scheme-handler/http"
-          "x-scheme-handler/https"
-          "x-scheme-handler/about"
-          "x-scheme-handler/unknown"
-        ] (_: "google-chrome.desktop");
       };
     };
 }

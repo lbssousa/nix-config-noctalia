@@ -1,6 +1,5 @@
-# Firefox (nixpkgs), navegador de todos os usuários; o padrão é o Chrome
-# (nixos/desktop/chrome.nix), salvo my.browser de cada usuário
-# (home/base/xdg.nix).
+# Firefox (nixpkgs), navegador padrão de todos os usuários (my.browser em
+# home/base/xdg.nix continua aceitando outro, por usuário).
 #
 # Pelo módulo programs.firefox do NixOS:
 #  - extensões instaladas por padrão (o usuário pode desativá-las, não
@@ -63,11 +62,12 @@
                   '';
                 };
                 icon = lib.mkOption {
-                  type = lib.types.nullOr lib.types.str;
+                  type = lib.types.nullOr (lib.types.either lib.types.path lib.types.str);
                   default = null;
                   description = ''
-                    URL do ícone, para os sites que só o mostram com login
-                    (null: o maior que o site declara no manifest ou nos
+                    Ícone: um PNG do repositório (assets/webapps), gravado já na
+                    ativação, sem rede, ou uma URL, baixada no login (null: o
+                    maior que o site declara no manifest ou nos
                     <link rel="icon">).
                   '';
                 };
@@ -86,13 +86,14 @@
               name = "WhatsApp";
               url = "https://web.whatsapp.com/";
               container = "Facebook";
+              icon = ../../../assets/webapps/whatsapp.png;
               scopes = [ "web.whatsapp.com" ];
             };
             youtube = {
               name = "YouTube";
               url = "https://www.youtube.com/";
               container = "Google";
-              icon = "https://www.gstatic.com/images/branding/productlogos/youtube/v9/web-512dp/logo_youtube_color_1x_web_512dp.png";
+              icon = ../../../assets/webapps/youtube.png;
               scopes = [
                 "www.youtube.com"
                 "youtube.com"
@@ -103,7 +104,7 @@
               name = "Google Maps";
               url = "https://www.google.com/maps";
               container = "Google";
-              icon = "https://www.gstatic.com/images/branding/productlogos/maps_2025_round/v1/web-512dp/logo_maps_2025_round_color_1x_web_512dp.png";
+              icon = ../../../assets/webapps/google-maps.png;
               scopes = [
                 "www.google.com/maps"
                 "maps.google.com"
@@ -113,27 +114,28 @@
               name = "Google Photos";
               url = "https://photos.google.com/";
               container = "Google";
-              icon = "https://www.gstatic.com/images/branding/product/1x/photos_512dp.png";
+              icon = ../../../assets/webapps/google-photos.png;
               scopes = [ "photos.google.com" ];
             };
             google-messages = {
               name = "Google Messages";
               url = "https://messages.google.com/web";
               container = "Google";
-              icon = "https://ssl.gstatic.com/android-messages-web/images/2026/pwa_round_v2_512.png";
+              icon = ../../../assets/webapps/google-messages.png;
               scopes = [ "messages.google.com" ];
             };
             google-contacts = {
               name = "Google Contacts";
               url = "https://contacts.google.com/";
               container = "Google";
-              icon = "https://www.gstatic.com/images/branding/product/1x/contacts_2022_512dp.png";
+              icon = ../../../assets/webapps/google-contacts.png;
               scopes = [ "contacts.google.com" ];
             };
             teams = {
               name = "Microsoft Teams";
               url = "https://teams.cloud.microsoft/";
               container = "Microsoft";
+              icon = ../../../assets/webapps/teams.png;
               scopes = [
                 "teams.cloud.microsoft"
                 "teams.microsoft.com"
@@ -164,6 +166,17 @@
             "widget.use-xdg-desktop-portal.file-picker" = 1;
           };
         };
+
+        # Padrão do sistema; cada usuário troca com my.browser, na camada de
+        # defaults do HM (que fica em XDG_CONFIG_DIRS, antes deste arquivo).
+        xdg.mime.defaultApplications = lib.genAttrs [
+          "text/html"
+          "application/xhtml+xml"
+          "x-scheme-handler/http"
+          "x-scheme-handler/https"
+          "x-scheme-handler/about"
+          "x-scheme-handler/unknown"
+        ] (_: "firefox.desktop");
       };
     };
 }

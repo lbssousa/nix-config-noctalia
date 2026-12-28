@@ -142,13 +142,13 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   no PAM: senha vazia só entra enquanto expirada). As contas do systemd-homed
   fora do wheel nascem com uma senha provisória comum e a troca obrigatória
   (`passwordChangeNow`), pedida no mesmo fluxo.
-- **Google Chrome** (nixpkgs `google-chrome`) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock.
-  - **Políticas** (`/etc/opt/chrome/policies`): extensão do KeePassXC-Browser (com o native messaging do KeePassXC), sem o aviso de navegador padrão, e os web apps de `my.chrome.webapps` instalados como PWAs em todo perfil.
-  - **Web apps:** com `my.webappBrowser = "chrome"` (por ora o `abutre`), `webapp <id>` e os atalhos do Umbriel abrem esses PWAs, maximizados e sem barra de título, no lugar das Taskbar Tabs do Firefox; o app id de cada PWA vem do registro de web apps do perfil (`chrome-webapps list`). Nos perfis além do `Default`, os PWAs da política ficam fora do menu (`chrome-webapps hide`).
+- **Google Chrome** (nixpkgs `google-chrome`) é mais um navegador.
+  - **Políticas** (`/etc/opt/chrome/policies`): extensão do KeePassXC-Browser (com o native messaging do KeePassXC), sem o aviso de navegador padrão, e, se algum usuário tiver `my.webappBrowser = "chrome"`, os web apps de `my.chrome.webapps` instalados como PWAs em todo perfil.
+  - **Web apps:** com `my.webappBrowser = "chrome"` (por ora, ninguém), `webapp <id>` e os atalhos do Umbriel abrem esses PWAs, maximizados e sem barra de título, no lugar das Taskbar Tabs do Firefox; o app id de cada PWA vem do registro de web apps do perfil (`chrome-webapps list`). Nos perfis além do `Default`, e em todos os de quem usa os web apps do Firefox, os PWAs da política ficam fora do menu (`chrome-webapps hide`).
   - **Abertura rápida** (como no Omarchy): com o Chrome aberto, o `google-chrome-stable` do perfil do usuário passa a linha de comando direto pelo `SingletonSocket` (`chrome-handoff`), sem um segundo processo do Chrome: ~15–45 ms em vez de ~225–335 ms. A primeira abertura vai direto para a janela (sem a tela de primeira execução, termos de uso, abas promocionais e avisos do Privacy Sandbox).
-- **Firefox** (nixpkgs) para todos.
+- **Firefox** (nixpkgs) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock.
   - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
-  - **Web apps** (`my.webappBrowser = "firefox"`, o padrão): as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google).
+  - **Web apps** (`my.webappBrowser = "firefox"`, o padrão): as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google). Os ícones ficam em `assets/webapps`.
 - **Brave Origin** (nixpkgs `brave-origin`) é mais um navegador: o Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria no binário.
   - **Políticas** (`/etc/brave/policies`): extensão do KeePassXC-Browser e as cores da Noctalia (`BrowserThemeColor`, do template `chromium-based` da comunidade).
 - **Luciole**, o gerenciador de arquivos da Noctalia, é o padrão de todos:
@@ -189,7 +189,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 | Atalho | Ação | Atalho | Ação |
 |---|---|---|---|
 | `Super+Return` | terminal (ghostty) | `Super` (sozinho) | launcher |
-| `Super+Shift+B` | navegador (Chrome) | `Super+Alt+Space` | central de controle |
+| `Super+Shift+B` | navegador (Firefox) | `Super+Alt+Space` | central de controle |
 | `Super+Shift+F` | arquivos (Luciole) | `Super+Escape` | menu de sessão |
 | `Super+Shift+N` | neovim | `Super+K` | cheatsheet de atalhos |
 | `Super+Alt+Return` | tmux | `Super+Ctrl+V` | histórico do clipboard |

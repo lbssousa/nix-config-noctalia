@@ -89,7 +89,7 @@
         };
         browser = lib.mkOption {
           type = lib.types.enum (lib.attrNames browsers);
-          default = "chrome";
+          default = "firefox";
           description = "Navegador web padrão (associações MIME, BROWSER e dock).";
         };
         browserApp = lib.mkOption {

@@ -1,4 +1,4 @@
-# Noctalia: shell no estilo Omarchy (paleta padrão Nord, barra no topo, dock
+# Noctalia: shell no estilo Omarchy (paleta padrão Noctalia, barra no topo, dock
 # habilitado por padrão) com um conjunto de plugins pré-instalados.
 #
 # Camadas de configuração (todas mescladas pela própria Noctalia):
@@ -209,11 +209,11 @@
           };
 
           theme = {
-            # Paleta padrão de todos: Nord (embutida, como no greeter em
+            # Paleta padrão de todos: Noctalia (embutida, como no greeter em
             # nixos/desktop/session.nix). A escolhida na GUI fica em
             # ~/.local/state/noctalia/settings.toml e vence esta.
             source = lib.mkDefault "builtin";
-            builtin = lib.mkDefault "Nord";
+            builtin = lib.mkDefault "Noctalia";
             mode = lib.mkDefault "auto";
             # Superfícies da própria shell acompanham o modo acima (auto).
             shell_mode = lib.mkDefault "follow";

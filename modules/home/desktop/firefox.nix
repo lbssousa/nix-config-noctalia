@@ -9,7 +9,8 @@
 # app, e o lançador em ~/.local/share/applications. O nome do lançador
 # (firefox.webapp-<id>.desktop) é também a classe da janela do web app, que o
 # Umbriel abre em tela cheia dentro do tile (home/desktop/umbriel.nix).
-# O registro só é gravado com o Firefox fechado: na ativação e no login.
+# O registro só é gravado com o Firefox fechado: na ativação e no login. Os
+# ícones são os de assets/webapps, copiados para o perfil na ativação.
 # `webapp <id>` abre o web app, para os atalhos de teclado.
 #
 # Override local: web apps criados no próprio Firefox ficam; os declarados
@@ -79,7 +80,7 @@
         };
       };
 
-      # No login: o mesmo que a ativação, mais os ícones (que precisam de rede).
+      # No login: o mesmo que a ativação, mais os ícones por URL (que precisam de rede).
       systemd.user.services.firefox-webapps = {
         Unit.Description = "Taskbar Tabs do Firefox";
         Service = {

@@ -5,7 +5,8 @@
   chrome-webapps list         web apps declarados e o app id de cada um
   chrome-webapps hide         oculta do menu os PWAs da política nos outros
                               perfis (a política vale para todos, e o Chrome
-                              não deixa desinstalá-los)
+                              não deixa desinstalá-los); com "hideMain",
+                              também no principal
 
 Os PWAs vêm da política WebAppInstallForceList (nixos/desktop/chrome.nix). O
 app id que o Chrome dá a cada um sai do manifest do site (que muda com o
@@ -112,9 +113,12 @@ def other_profiles():
 def hide():
     """NoDisplay=true nos lançadores dos PWAs da política dos outros perfis.
 
+    Com "hideMain" (os web apps do usuário são os do Firefox), também nos do
+    perfil principal, que apareceriam repetidos no menu.
+
     Só grava o que muda: o path unit que chama isto olha o mesmo diretório.
     """
-    for profile in other_profiles():
+    for profile in other_profiles() + ([PROFILE] if CONFIG["hideMain"] else []):
         apps = registry(profile)
         for app in CONFIG["webapps"].values():
             for app_id in matches(app["url"], apps, profile):
