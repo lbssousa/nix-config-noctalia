@@ -20,13 +20,13 @@ let
       dynamic-wallpapers = call ../packages/_dynamic-wallpapers/package.nix;
       game-vibes = call ../packages/_game-vibes/package.nix;
 
-      # Senha expirada (pam_acct_mgmt: NEW_AUTHTOK_REQD) no login gráfico.
-      # O greetd 0.10.3 só falhava; o patch chama pam_chauthtok na mesma
-      # conversa, e os prompts (senha atual, nova, confirmação) chegam ao
-      # greeter como auth_message. Patch local, sem PR upstream.
-      greetd = prev.greetd.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ../packages/patches/greetd-change-expired-authtok.patch ];
-      });
+      # O greetd 0.10.3 do branch nix-config do fork lbssousa/greetd, com:
+      #  - a senha expirada (pam_acct_mgmt: NEW_AUTHTOK_REQD) no login gráfico:
+      #    o 0.10.3 só falhava; o patch chama pam_chauthtok na mesma conversa,
+      #    e os prompts (senha atual, nova, confirmação) chegam ao greeter como
+      #    auth_message. O upstream já tem o equivalente, ainda sem release;
+      #  - terminal.graphics (nixos/desktop/session.nix).
+      inherit (inputs.greetd.packages.${final.stdenv.hostPlatform.system}) greetd;
 
       # Família Noctalia (noctalia, noctalia-greeter, umbriel,
       # xdg-desktop-portal-umbriel, luciole): do

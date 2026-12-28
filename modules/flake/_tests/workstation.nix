@@ -267,7 +267,9 @@ in
 
       with subtest("o greeter abre na senha do coelho"):
           machine.wait_for_unit("display-manager.service")
-          machine.wait_for_text("ype password", timeout=600)
+          # A sessão, e não o "Type password" do campo: na paleta Noctalia ele é
+          # apagado demais para o OCR.
+          machine.wait_for_text("Umbriel", timeout=600)
           machine.screenshot("greeter")
 
       with subtest("o login sobe o Umbriel e a Noctalia"):

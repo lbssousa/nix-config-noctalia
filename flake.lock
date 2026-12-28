@@ -113,6 +113,27 @@
         "type": "github"
       }
     },
+    "greetd": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798485879,
+        "narHash": "sha256-O8dqSrAIiniXERG9/rqFcRhrrGoCiVHrMi977p3Yg0w=",
+        "owner": "lbssousa",
+        "repo": "greetd",
+        "rev": "c9f5b546d377fb4d35db5463a2cce3d9fe83d3e3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "lbssousa",
+        "ref": "nix-config",
+        "repo": "greetd",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -420,6 +441,7 @@
         "cpak": "cpak",
         "disko": "disko",
         "flake-parts": "flake-parts",
+        "greetd": "greetd",
         "home-manager": "home-manager",
         "import-tree": "import-tree",
         "lanzaboote": "lanzaboote",

@@ -12,6 +12,13 @@
     # do cache (nada de compilação local).
     nixpkgs.follows = "noctalia-nix/nixpkgs";
 
+    # greetd 0.10.3 com os patches do fork, compilado pelo CI dele com o mesmo
+    # nixpkgs e publicado no mesmo Cachix.
+    greetd = {
+      url = "github:lbssousa/greetd/nix-config";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Composição dendritica: todo arquivo em ./modules é um módulo flake-parts,
     # carregado automaticamente pelo import-tree (arquivos/pastas com prefixo
     # "_" são ignorados e servem para dados e helpers).

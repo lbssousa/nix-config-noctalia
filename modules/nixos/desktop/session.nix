@@ -13,6 +13,12 @@
         recommendedServices.enable = true;
       };
 
+      # O VT vai direto ao modo gráfico, sem mostrar o console vazio até o
+      # compositor abrir (patch do fork do greetd, flake/packages.nix). Vale
+      # também para as telas de login do "Trocar usuário" (greetd-switch.nix).
+      # O greeter e as sessões precisam ser todos gráficos.
+      services.greetd.settings.terminal.graphics = true;
+
       services.displayManager.noctalia-greeter = {
         enable = true;
         settings = {

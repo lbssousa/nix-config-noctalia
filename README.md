@@ -134,7 +134,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 - **Noctalia Greeter** com o patch do PR
   [noctalia-greeter#131](https://github.com/noctalia-dev/noctalia-greeter/pull/131)
   (`appearance.show_real_names`): mostra o nome completo no login.
-- **Senha expirada no login gráfico:** patches locais no greetd (chama
+- **Senha expirada no login gráfico:** patches no greetd (fork [lbssousa/greetd](https://github.com/lbssousa/greetd); chama
   `pam_chauthtok` quando o PAM devolve `NEW_AUTHTOK_REQD`) e no greeter
   (mostra cada prompt no campo). Como no "definir senha no próximo login"
   do GDM, toda conta local nova nasce sem senha e expirada: ao escolher o
@@ -244,10 +244,15 @@ Os patches deste repositório são commits nos branches `nix-config` dos forks:
 - [lbssousa/noctalia-greeter](https://github.com/lbssousa/noctalia-greeter/tree/nix-config): nomes completos, prompts PAM e último usuário;
 - [lbssousa/umbriel](https://github.com/lbssousa/umbriel/tree/nix-config): fullscreen no tile.
 
+O [lbssousa/greetd](https://github.com/lbssousa/greetd/tree/nix-config) (senha
+expirada e VT em modo gráfico, `terminal.graphics`) fica fora do noctalia-nix: é
+um input daqui, e o CI do próprio fork o publica no mesmo Cachix, com o nixpkgs
+do noctalia-nix. O branch não é rebaseado todo dia: parte da release 0.10.3.
+
 O `flake.nix` daqui segue o nixpkgs do noctalia-nix (`nixpkgs.follows`), e o
 overlay (`modules/flake/packages.nix`) só acrescenta o que é deste repositório:
 o wrapper da Noctalia (templates e ferramentas da página Segurança), o pinentry,
-o askpass e o patch do greetd. Assim as derivações são as mesmas que o CI do
+o askpass e o greetd do fork. Assim as derivações são as mesmas que o CI do
 noctalia-nix publica no Cachix **lbssousa-noctalia**, que todos os hosts e o
 `install.sh` usam como substituter.
 
