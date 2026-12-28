@@ -17,10 +17,9 @@
 # tentativas erradas (proteção contra dicionário).
 #
 # O SSH_AUTH_SOCK passa a ser o do ssh-tpm-agent, nos shells (sshAuthSock do
-# home-manager) e no environment.d do systemd --user, no lugar do ssh-agent
-# (home/security/ssh.nix). O módulo do home-manager sobe o ssh-tpm-agent com
-# -A apontando para o ssh-agent: o ssh vê as chaves do TPM e, através dele, as
-# que estiverem no ssh-agent.
+# home-manager) e no environment.d do systemd --user, no lugar do agente do
+# Bitwarden (home/security/bitwarden.nix). O ssh-tpm-agent sobe com -A
+# apontando para ele: o ssh vê as chaves do TPM e, através dele, as do cofre.
 #
 # O usuário entra no grupo tss (security/tpm2.nix) para acessar /dev/tpmrm0;
 # vale a partir do login seguinte.
@@ -48,7 +47,13 @@
           }
         ];
 
-        services.ssh-tpm-agent.enable = true;
+        services.ssh-tpm-agent = {
+          enable = true;
+          extraArgs = [
+            "-A"
+            "${config.home.homeDirectory}/.var/app/${osConfig.my.bitwarden.appId}/data/.bitwarden-ssh-agent.sock"
+          ];
+        };
 
         # O agente lê o SSH_ASKPASS do próprio ambiente: o do sistema
         # (programs.ssh.askPassword) só chega aos shells. WAYLAND_DISPLAY vem do
@@ -60,7 +65,7 @@
 
         # Sessão gráfica e serviços do usuário (environment.d), antes de qualquer
         # shell; os shells recebem o mesmo valor do sshAuthSock. Por cima do
-        # ssh-agent (home/security/ssh.nix), que continua de pé atrás do -A.
+        # agente do Bitwarden, que continua de pé atrás do -A.
         systemd.user.sessionVariables.SSH_AUTH_SOCK = lib.mkForce "\${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock";
       };
     };

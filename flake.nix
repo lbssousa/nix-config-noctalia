@@ -79,13 +79,6 @@
     # Plugin próprio: a mesma revisão cujo auxiliar o noctalia-nix compila.
     noctalia-secret-prompts.follows = "noctalia-nix/noctalia-secret-prompts";
 
-    # Templates de tema da comunidade Noctalia (Brave), fixados no flake.lock
-    # e usados como templates de usuário (sem rede em tempo de execução).
-    noctalia-templates-community = {
-      url = "github:noctalia-dev/community-templates";
-      flake = false;
-    };
-
     # Segredos (sops/age) e dados não-sensíveis (outputs do flake).
     nix-secrets = {
       url = "git+ssh://git@github.com/lbssousa/nix-secrets?shallow=1";

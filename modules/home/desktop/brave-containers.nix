@@ -1,4 +1,4 @@
-# Containers e Traffic Control do Brave Origin (nixos/desktop/brave.nix) de cada
+# Containers e Traffic Control do Brave (Flatpak com.brave.Browser) de cada
 # usuário com my.braveContainers.enable (por ora, só o abutre).
 #
 # O Firefox usa extensões para criar um container por fabricante e redirecionar
@@ -8,7 +8,7 @@
 # (desligada por padrão no Brave). As listas vêm de osConfig.my.brave.containers;
 # a decisão de aplicá-las é por usuário, não global.
 #
-# Escrita só com o Brave fechado, na ativação (antes do login) e no
+# Escrita só com o Brave fechado (flatpak ps), na ativação (antes do login) e no
 # login. Containers e regras declarados têm prioridade;
 # os criados pelo usuário no navegador ficam, desde que não choquem (mesmo id).
 # Mudanças feitas na interface do Brave voltam ao declarado no próximo login.
@@ -23,11 +23,13 @@
     }:
     let
       cfg = config.my.braveContainers;
-      profileDir = "${config.xdg.configHome}/BraveSoftware/Brave-Origin";
+      appId = "com.brave.Browser";
+      profileDir = "${config.home.homeDirectory}/.var/app/${appId}/config/BraveSoftware/Brave-Browser";
 
       settings = pkgs.writeText "brave-containers.json" (
         builtins.toJSON {
-          inherit profileDir;
+          inherit appId profileDir;
+          flatpak = "/run/current-system/sw/bin/flatpak";
           profile = "Default";
           containers = osConfig.my.brave.containers;
         }

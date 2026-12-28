@@ -170,21 +170,29 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a
   chave.
-- Os apps gráficos vêm do nixpkgs. O Bazaar (Flatpak) é instalado no primeiro
-  boot com rede. O KeePassXC sobe na
-  bandeja; abra nele o cofre pessoal (o Dropbox do `abutre` o sincroniza
-  depois do login na conta).
+- Os Flatpaks (navegadores, Bitwarden, OnlyOffice e outros) são instalados no
+  primeiro boot com rede; até lá, os atalhos deles não abrem nada. Acompanhe
+  com `journalctl -fu flatpak-managed-install`. Depois, entre na conta do
+  Bitwarden, que passa a subir na bandeja com a sessão.
 
-### Migração de um host com os apps em Flatpak
+### Migração de um host com os apps do nixpkgs
 
-Na primeira ativação depois da volta ao nixpkgs, o home-manager copia uma vez
-os dados de `~/.var/app/<id>` para os caminhos nativos
-(`modules/home/desktop/flatpak-to-nix.nix`): os perfis do Firefox e do Brave,
-OBS, Inkscape, Kdenlive, Xournal++, Zoom, OnlyOffice, Pinta, FontForge e
-LocalSend. O que já existia no destino (a cópia de antes do Flatpak) fica ao
-lado, com o sufixo `.antes-do-nix`. Com o navegador aberto, o perfil dele
-fica para a ativação seguinte. `~/.var/app` não é apagado; apague os dados
-migrados (e o `/persist/var/lib/flatpak`) quando conferir os apps.
+Antes do switch:
+
+1. Ponha no Bitwarden o que só existe no KeePassXC: as senhas e a chave SSH
+   que alcança o `nix-secrets`. O KeePassXC e o Dropbox saem do sistema, e o
+   agente SSH passa a ser o do Bitwarden. Os arquivos em `~/Dropbox` ficam.
+2. Feche o Firefox, o Brave e o Bitwarden.
+
+Na primeira ativação, o home-manager copia uma vez os dados dos apps para
+`~/.var/app/<id>` (`modules/home/desktop/nix-to-flatpak.nix`): os perfis do
+Firefox e do Brave Origin, Bitwarden, OBS, Inkscape, Kdenlive, Xournal++, Zoom,
+OnlyOffice, Pinta e LocalSend. O que já existia no destino fica ao lado, com o
+sufixo `.antes-do-flatpak`. Um app aberto fica para a ativação seguinte. Os
+originais não são apagados. O perfil do Google Chrome, que saiu, continua em
+`~/.config/google-chrome`.
+
+Depois, abra uma sessão nova para o `SSH_AUTH_SOCK` valer em tudo.
 
 ### Subvolume `@flatpak` num host já instalado
 
@@ -201,11 +209,6 @@ run0 sh -c 'mkdir -p /run/btrfs-top &&
 
 O `@cpak`, que saiu, pode ser apagado do mesmo jeito depois do reboot
 (`btrfs subvolume delete /run/btrfs-top/@cpak`).
-
-O Bitwarden saiu: as senhas ficam no KeePassXC e as chaves SSH também (marque
-cada chave para o agente SSH na entrada do KeePassXC). O agente passa a ser o
-`ssh-agent` do usuário (`$XDG_RUNTIME_DIR/ssh-agent`); abra uma sessão nova
-depois do switch.
 
 ## Secure Boot
 
@@ -339,8 +342,8 @@ Migração de um host cadastrado só com 0+2+7:
 
 Por usuário, com `my.sshTpm.enable = true` no `home` dele
 (`modules/home/security/ssh-tpm.nix`). O `ssh-tpm-agent` vira o agente SSH
-(`SSH_AUTH_SOCK`) e repassa ao `ssh-agent` a busca das outras chaves, então
-as do KeePassXC continuam valendo. O usuário entra no grupo `tss`; faça login
+(`SSH_AUTH_SOCK`) e repassa ao agente do Bitwarden a busca das outras
+chaves, então as do cofre continuam valendo. O usuário entra no grupo `tss`; faça login
 de novo depois do switch.
 
 ```bash
@@ -432,11 +435,11 @@ O `just switch` roda o `nixos-rebuild --elevate run0`: o flake (incluindo o inpu
 GitHub pelo agente SSH (`SSH_AUTH_SOCK`) — nada precisa ser repassado ao root.
 
 A chave residente da YubiKey só é usada no ambiente live (`import-ssh-yubikey.sh`).
-No sistema instalado, guarde no KeePassXC (anexo da entrada, com "Adicionar
-ao agente SSH" marcado na aba Agente SSH) uma chave registrada no GitHub com
-acesso ao `nix-secrets` antes do primeiro `just switch`: ao abrir o cofre, o
-KeePassXC a põe no `ssh-agent` do usuário (`modules/home/security/keepassxc.nix`
-e `ssh.nix`), e ela sai de lá quando o cofre trava.
+No sistema instalado, guarde no Bitwarden (item do tipo chave SSH) uma chave
+registrada no GitHub com acesso ao `nix-secrets` antes do primeiro
+`just switch`: o app a oferece pelo agente SSH
+(`modules/home/security/bitwarden.nix`) e pede o desbloqueio do cofre se ele
+estiver travado.
 
 ## Chaves no cofre
 

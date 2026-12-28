@@ -20,16 +20,8 @@
       # junto com o terminal. Sem o gerenciador do usuário (ex.: SSH), abre
       # direto.
       browser = config.my.browserApp;
-      # Com o navegador aberto, o handoff entrega a linha de comando a ele,
-      # sem unidade nem processo novos.
       browserOpen = pkgs.writeShellScriptBin "browser-open" ''
-        ${
-          lib.optionalString (browser ? handoff) ''
-            if ${lib.escapeShellArg browser.handoff} "$@" 2>/dev/null; then
-              exit 0
-            fi
-          ''
-        }uuid=$(</proc/sys/kernel/random/uuid)
+        uuid=$(</proc/sys/kernel/random/uuid)
         activation=()
         if [ -n "''${XDG_ACTIVATION_TOKEN:-}" ]; then
           activation=(-E XDG_ACTIVATION_TOKEN -E DESKTOP_STARTUP_ID="$XDG_ACTIVATION_TOKEN")
@@ -64,8 +56,8 @@
         dkc = "podman-compose";
         # O sistema é reconstruído a partir do clone de trabalho (/etc/nixos),
         # inclusive com alterações não commitadas; o flake é avaliado pelo
-        # próprio usuário (que alcança o nix-secrets pelo agente SSH) e só a
-        # ativação usa run0.
+        # próprio usuário (que alcança o nix-secrets pelo agente SSH do
+        # Bitwarden) e só a ativação usa run0.
         nrs = "${sysJust} switch";
         nrb = "${sysJust} boot";
         nrt = "${sysJust} test";

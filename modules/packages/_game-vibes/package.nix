@@ -10,7 +10,7 @@
 #   omarchy-theme-color   as cores da paleta da Noctalia (template de usuário
 #                         em home/desktop/game-vibes.nix), no formato do Omarchy;
 #   omarchy-default-agent claude;
-#   omarchy-launch-webapp Brave Origin com --app (o Firefox não abre web apps
+#   omarchy-launch-webapp Brave (Flatpak) com --app (o Firefox não abre web apps
 #                         assim);
 #   omarchy-i18n          o texto em inglês do prompt do install.
 # Sem Hyprland, o botão de tela cheia do Studio não faz nada (F11 faz), e os
@@ -29,7 +29,7 @@
   jq,
   nodejs,
   util-linux,
-  browser ? "/run/current-system/sw/bin/brave-origin",
+  browser ? "/var/lib/flatpak/exports/bin/com.brave.Browser",
 }:
 let
   version = "4.6.1";

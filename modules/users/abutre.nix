@@ -28,13 +28,6 @@
           # Containers e Traffic Control do Brave só neste perfil (a lista de
           # domínios é global, em my.brave.containers).
           braveContainers.enable = true;
-          # Dropbox na bandeja, com a sessão (sincroniza o cofre do KeePassXC).
-          dropbox.enable = true;
-          # Bitwarden ao lado do KeePassXC; o padrão (o que sobe com a sessão e
-          # abre no Super+Shift+/) é o KeePassXC. Troca sem rebuild com
-          # `password-manager set keepassxc|bitwarden`.
-          bitwarden.enable = true;
-          passwordManager.default = "keepassxc";
           # Rádios do mundo todo na Noctalia (plugin World Radio, na barra).
           worldRadio.enable = true;
         };
@@ -97,7 +90,7 @@
             if [ -f "$src" ] && ${pkgs.gnugrep}/bin/grep -q '^AGE-SECRET-KEY-' "$src"; then
               run ${pkgs.coreutils}/bin/install -Dm600 "$src" ${lib.escapeShellArg personalAgeKey}
             elif [ ! -f ${lib.escapeShellArg personalAgeKey} ]; then
-              warnEcho "Chave age pessoal ausente: copie a nota de secretspec/lbssousa-nixos/install/AGE_KEY_ABUTRE do cofre do KeePassXC ou clone e desbloqueie o nix-keys, e rode o switch de novo."
+              warnEcho "Chave age pessoal ausente: copie a nota de secretspec/lbssousa-nixos/install/AGE_KEY_ABUTRE do cofre (Bitwarden ou SecretSpec.kdbx) ou clone e desbloqueie o nix-keys, e rode o switch de novo."
             fi
           '';
         };

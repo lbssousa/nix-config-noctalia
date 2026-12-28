@@ -1,63 +1,24 @@
-# Brave Origin (nixpkgs brave-origin), mais um navegador do sistema; o padrão
-# é o Firefox, salvo my.browser de cada usuário (home/base/xdg.nix). É o
-# Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria: os
-# recursos nem existem no binário. Perfil em ~/.config/BraveSoftware/Brave-Origin;
-# as políticas são as do Brave (/etc/brave/policies).
+# Brave (Flatpak com.brave.Browser), mais um navegador do sistema; o padrão é
+# o Firefox, salvo my.browser de cada usuário (home/base/xdg.nix). Sem
+# políticas: extensões, recursos e aparência ficam por conta de cada usuário.
 #
-# Políticas em /etc/brave/policies/managed:
-#  - extensão do KeePassXC-Browser instalada por padrão (o usuário pode
-#    desativá-la, não removê-la); o native messaging com o app vem de
-#    home/security/keepassxc.nix. As demais extensões vêm da sincronização
-#    de cada usuário;
-#  - sem o resolvedor DNS próprio (fica o systemd-resolved) e sem o aviso de
-#    navegador padrão.
-#
-# Cores da Noctalia: o template "chromium-based" da comunidade grava
-# BrowserThemeColor em noctalia-color.json, que vale para a máquina inteira;
-# um só usuário (my.brave.themeOwner) é o dono do arquivo e a cor é a da
-# paleta dele (home/desktop/brave.nix).
+# Overrides do Flatpak:
+#  - o diretório de native messaging do Firefox em Flatpak, onde o Bitwarden
+#    põe o soquete e o desktop_proxy (home/security/bitwarden.nix);
+#  - ~/.local/share/icons com escrita, como no manifesto do Brave (o override
+#    global de flatpak.nix a rebaixa para leitura), para os PWAs instalarem os
+#    ícones.
 #
 # Containers (my.brave.containers): o equivalente às extensões "<empresa>
 # Container" do Firefox. O Brave tem Containers e Traffic Control nativos, mas
 # só pela interface; home/desktop/brave-containers.nix grava as preferências e
 # liga a flag do Traffic Control com o Brave fechado, apenas nos perfis com
 # my.braveContainers.enable (por ora, só o abutre).
-{ config, ... }:
-let
-  flakeUsers = config.my.users;
-in
 {
   flake.modules.nixos.brave =
-    {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      cfg = config.my.brave;
-      keepassxcBrowser = "oboonakemofpalcgghocfoadofidjkkk";
-      # O primeiro administrador por uid.
-      firstAdmin =
-        let
-          admins = lib.sort (a: b: a.uid < b.uid) (
-            lib.mapAttrsToList (name: u: u // { inherit name; }) (lib.filterAttrs (_: u: u.sudo) flakeUsers)
-          );
-        in
-        if admins == [ ] then null else (lib.head admins).name;
-      policyDir = "brave/policies/managed";
-    in
+    { lib, ... }:
     {
       options.my.brave = {
-        themeOwner = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = firstAdmin;
-          defaultText = lib.literalMD "o primeiro usuário com `sudo = true`, por uid";
-          description = ''
-            Usuário cuja paleta da Noctalia colore o Brave de todos
-            (BrowserThemeColor); null desliga.
-          '';
-        };
 
         # Equivalente às extensões "<empresa> Container" do Firefox
         # (nixos/desktop/firefox.nix): um container por fabricante e uma regra de
@@ -233,33 +194,12 @@ in
 
       };
 
-      config = {
-        environment.systemPackages = [ pkgs.brave-origin ];
-
-        environment.etc = {
-          "${policyDir}/nix.json" = {
-            text = builtins.toJSON {
-              BuiltInDnsClientEnabled = false;
-              DefaultBrowserSettingEnabled = false;
-              ExtensionSettings.${keepassxcBrowser} = {
-                installation_mode = "normal_installed";
-                update_url = "https://clients2.google.com/service/update2/crx";
-              };
-            };
-          };
-
-        };
-
-        # Gravável pelo dono da paleta; "f" (sem "+") preserva a cor entre
-        # rebuilds, e a Noctalia a regrava ao iniciar.
-        systemd.tmpfiles.settings."10-noctalia-brave" = lib.mkIf (cfg.themeOwner != null) {
-          "/etc/${policyDir}/noctalia-color.json".f = {
-            user = cfg.themeOwner;
-            group = cfg.themeOwner;
-            mode = "0644";
-            argument = "{}";
-          };
-        };
+      config.services.flatpak = {
+        packages = [ "com.brave.Browser" ];
+        overrides.settings."com.brave.Browser".Context.filesystems = [
+          "~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts"
+          "~/.local/share/icons:create"
+        ];
       };
     };
 }

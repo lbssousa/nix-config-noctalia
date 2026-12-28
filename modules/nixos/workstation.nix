@@ -39,12 +39,12 @@ in
       m.fonts
       m.cursor
       m.secret-service
-      m.chrome
       m.firefox
       m.brave
       m.apps
       m.file-manager
       m.flatpak
+      m.bitwarden
       # periféricos e rede
       m.printing
       m.wifi-home

@@ -2,8 +2,8 @@
 
 Configuração NixOS (flake) com o compositor **Umbriel**, a shell **Noctalia** e
 o **Noctalia Greeter**, inspirada no [Omarchy](https://omarchy.org): atalhos,
-tema Tokyo Night, web apps, prompt e TUIs do Omarchy, com os apps do
-nixpkgs e o Flatpak (Bazaar) para os demais. Sucessor do [nix-config](https://github.com/lbssousa/nix-config).
+tema Tokyo Night, web apps, prompt e TUIs do Omarchy, com os
+apps gráficos em Flatpak e as ferramentas do nixpkgs. Sucessor do [nix-config](https://github.com/lbssousa/nix-config).
 
 - Root efêmero (`/` em tmpfs) com [preservation](https://github.com/nix-community/preservation);
   btrfs sobre LVM sobre LUKS, swap com hibernação.
@@ -12,18 +12,12 @@ nixpkgs e o Flatpak (Bazaar) para os demais. Sucessor do [nix-config](https://gi
   cintilação (sem menu, Plymouth desde o logo do firmware) e desbloqueio do
   LUKS por TPM2 nos dois hosts.
 - Segredos no repositório privado `nix-secrets` (sops-nix); chaves age no `nix-keys`.
-- **KeePassXC** é o gerenciador de senhas de todos, com o cofre sincronizado
-  pelo **Dropbox** (`my.dropbox.enable`; por ora desligado também no
-  `abutre`). A extensão KeePassXC-Browser vem no Chrome, no Firefox e no Brave; as
-  chaves SSH do cofre entram no `ssh-agent` de cada usuário ao abrir o cofre
-  (ex.: a chave do GitHub/`nix-secrets`).
-- **Bitwarden Desktop** ao lado do KeePassXC para quem tem
-  `my.bitwarden.enable` (por ora o `abutre`).
-- **Gerenciador de senhas padrão** escolhido sem rebuild: é o que sobe na
-  bandeja com a sessão e o que `Super+Shift+/` abre. `password-manager set
-  keepassxc|bitwarden` troca (e já troca o app na bandeja), `password-manager
-  list` mostra os disponíveis; antes de qualquer escolha vale
-  `my.passwordManager.default` (KeePassXC; Bitwarden no `abutre`).
+- **Bitwarden Desktop** (Flatpak) é o gerenciador de senhas e o agente SSH de
+  todos: sobe na bandeja com a sessão, abre no `Super+Shift+/`, desbloqueia
+  pelo polkit (depois do primeiro desbloqueio com a senha mestra) e o
+  `SSH_AUTH_SOCK` aponta para o soquete dele. A extensão se instala em cada
+  navegador; para ela desbloquear pelo app, ligue nele "Permitir integração
+  com o navegador".
 - Os segredos do `secretspec.toml` (chaves age da instalação, tokens do CI)
   ficam num cofre à parte, `~/Dropbox/KeePass/SecretSpec.kdbx`, só com senha
   (o provedor `kdbx` do SecretSpec não aceita YubiKey), ou em notas seguras
@@ -81,8 +75,7 @@ lugar para ajustes locais do próprio usuário, que o Nix nunca apaga:
 | herdr | o próprio `~/.config/herdr/config.toml` (gravável) | `programs.herdr.mutableSettings` |
 | apps padrão (PDF, pastas, navegador) | `~/.config/mimeapps.list` / `xdg-mime default` | defaults via `XDG_CONFIG_DIRS` |
 | Firefox (web apps) | o próprio Firefox; os web apps declarados voltam a ter URL e container | `firefox-webapps` (home/desktop/firefox.nix) |
-| Chrome (PWAs) | o próprio Chrome; os PWAs da política não podem ser desinstalados | `WebAppInstallForceList` (nixos/desktop/chrome.nix) |
-| agente SSH | `~/.config/environment.d/*.conf` posterior ou `IdentityAgent` em `~/.ssh/config.d/` | `ssh-agent` do usuário (`home/security/ssh.nix`) |
+| agente SSH | `~/.config/environment.d/*.conf` posterior ou `IdentityAgent` em `~/.ssh/config.d/` | agente do Bitwarden (`home/security/bitwarden.nix`) |
 
 Overrides **declarativos** por usuário ficam em `modules/users/<nome>.nix`
 (`home = { … }`); os módulos base usam `lib.mkDefault`, então esse arquivo vence.
@@ -142,29 +135,27 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   no PAM: senha vazia só entra enquanto expirada). As contas do systemd-homed
   fora do wheel nascem com uma senha provisória comum e a troca obrigatória
   (`passwordChangeNow`), pedida no mesmo fluxo.
-- **Google Chrome** (nixpkgs `google-chrome`) é mais um navegador.
-  - **Políticas** (`/etc/opt/chrome/policies`): extensão do KeePassXC-Browser (com o native messaging do KeePassXC), sem o aviso de navegador padrão, e, se algum usuário tiver `my.webappBrowser = "chrome"`, os web apps de `my.chrome.webapps` instalados como PWAs em todo perfil.
-  - **Web apps:** com `my.webappBrowser = "chrome"` (por ora, ninguém), `webapp <id>` e os atalhos do Umbriel abrem esses PWAs, maximizados e sem barra de título, no lugar das Taskbar Tabs do Firefox; o app id de cada PWA vem do registro de web apps do perfil (`chrome-webapps list`). Nos perfis além do `Default`, e em todos os de quem usa os web apps do Firefox, os PWAs da política ficam fora do menu (`chrome-webapps hide`).
-  - **Abertura rápida** (como no Omarchy): com o Chrome aberto, o `google-chrome-stable` do perfil do usuário passa a linha de comando direto pelo `SingletonSocket` (`chrome-handoff`), sem um segundo processo do Chrome: ~15–45 ms em vez de ~225–335 ms. A primeira abertura vai direto para a janela (sem a tela de primeira execução, termos de uso, abas promocionais e avisos do Privacy Sandbox).
-- **Firefox** (nixpkgs) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock.
-  - **Políticas** (`programs.firefox` do NixOS): instalam o KeePassXC-Browser (com o native messaging do KeePassXC), o Multi-Account Containers e os "<empresa> Container" (Facebook, Google, Microsoft, Twitter, Discord, Amazon e TikTok). As demais extensões vêm da sincronização com a conta Mozilla.
-  - **Web apps** (`my.webappBrowser = "firefox"`, o padrão): as Taskbar Tabs vêm ligadas por padrão (preferência do sistema); cada web app é uma, cada um no container da sua empresa, abertos por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp (Facebook), Teams (Microsoft), YouTube e Google Maps/Photos/Messages/Contacts (Google). Os ícones ficam em `assets/webapps`.
-- **Brave Origin** (nixpkgs `brave-origin`) é mais um navegador: o Brave sem Rewards, Wallet, VPN, Leo, News, Talk, Tor e telemetria no binário.
-  - **Políticas** (`/etc/brave/policies`): extensão do KeePassXC-Browser e as cores da Noctalia (`BrowserThemeColor`, do template `chromium-based` da comunidade).
+- **Firefox** (Flatpak) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock. Sem políticas: as extensões vêm da sincronização com a conta Mozilla ou são instaladas à mão.
+  - **Web apps** (`my.firefox.webapps`): cada um é uma Taskbar Tab criada no perfil, aberta por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp, Teams, YouTube e Google Maps/Photos/Messages/Contacts. Os ícones ficam em `assets/webapps`.
+  - **Containers:** cada web app abre no container da sua empresa (Facebook, Microsoft, Google) se ele existir. Quem os cria são as extensões Facebook Container, Google Container e Better Microsoft Container; depois de instalá-las, feche o Firefox e rode `firefox-webapps apply` (ou entre de novo na sessão).
+- **Brave** (Flatpak) é mais um navegador, também sem políticas. Os containers e o Traffic Control são gravados no perfil de quem tem `my.braveContainers.enable`.
 - **Luciole**, o gerenciador de arquivos da Noctalia, é o padrão de todos:
   pastas, "Mostrar na pasta" (`org.freedesktop.FileManager1`) e o diálogo de
   abrir/salvar (portal FileChooser, com o GTK de reserva), também nos apps Qt.
   Ainda fora do nixpkgs, vem do flake do próprio projeto
   (`github:noctalia-dev/luciole`), compilado no [cache binário](#cache-binário),
   e segue as cores da Noctalia pelo template que vem no pacote.
-- **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`). Os dados que já estiveram em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
-- **Flatpak** (Flathub), com o **Bazaar** pré-instalado, para o que não vem do
-  nixpkgs: declarado com o [nix-flatpak](https://github.com/gmodena/nix-flatpak)
+- **Apps de usuário** (`modules/nixos/desktop/apps.nix`):
+  - **Flatpak:** Papers, OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta e Inkscape.
+  - **nixpkgs:** mpv (decodificação por hardware), FontForge, terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`).
+  - **Migração:** os dados dos apps que eram do nixpkgs (inclusive os perfis do Firefox e do Brave) são copiados uma vez para `~/.var/app/<id>`, na ativação (`home/desktop/nix-to-flatpak.nix`); os originais ficam, para apagar à mão.
+- **Flatpak** (Flathub), com o **Bazaar** pré-instalado: declarado com o
+  [nix-flatpak](https://github.com/gmodena/nix-flatpak)
   (`modules/nixos/desktop/flatpak.nix`), com atualização diária. O que for
   instalado à mão fica. Os Flatpaks do sistema ficam em `/var/lib/flatpak`, no
   subvolume `@flatpak`, porque o `/` é efêmero; os dados, em `~/.var/app`.
 - **Game Vibes** do Omarchy 4.6.1 (MIT, pacote `game-vibes`): jogos em
-  three.js e o Studio, um servidor local aberto como web app no Brave Origin,
+  three.js e o Studio, um servidor local aberto como web app no Brave,
   para criar e mudar jogos em `~/Games/vibes` com o Claude Code e os outros
   agentes. O nixarchy só o traz dentro do Omarchy inteiro, por isso este pacote
   separado.

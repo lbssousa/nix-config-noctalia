@@ -1,5 +1,6 @@
 # Flatpak (Flathub), com o Bazaar pré-instalado, para os aplicativos que cada
-# um queira instalar por fora: os daqui continuam vindo do nixpkgs (apps.nix).
+# um queira instalar por fora. Os que o sistema já traz são declarados em cada
+# feature (apps.nix, firefox.nix, brave.nix e bitwarden.nix).
 # Declarado com o nix-flatpak, que acrescenta o remoto do Flathub e instala, no
 # primeiro boot ou switch com rede, o que está em services.flatpak.packages.
 #

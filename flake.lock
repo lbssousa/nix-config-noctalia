@@ -378,22 +378,6 @@
         "type": "github"
       }
     },
-    "noctalia-templates-community": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1798348558,
-        "narHash": "sha256-RPRE4p6A2JljeAGjZU2X9i5r/S8bmU1E4eavGaZ9x0A=",
-        "owner": "noctalia-dev",
-        "repo": "community-templates",
-        "rev": "9ba06f18ec859a301fd27d96e52333ccd01101eb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "noctalia-dev",
-        "repo": "community-templates",
-        "type": "github"
-      }
-    },
     "pre-commit": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -453,7 +437,6 @@
           "noctalia-nix",
           "noctalia-secret-prompts"
         ],
-        "noctalia-templates-community": "noctalia-templates-community",
         "preservation": "preservation",
         "sops-nix": "sops-nix",
         "superwhisper": "superwhisper"

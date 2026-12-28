@@ -1,8 +1,17 @@
 # Aplicativos gráficos e TUIs padrão — levantados a partir do sistema Omarchy
-# do usuário. Todos do nixpkgs; o Flatpak (flatpak.nix) fica para o
-# que cada um instalar pelo Bazaar. Os navegadores ficam em
-# firefox.nix e brave.nix; o KeePassXC, o Bitwarden e o Dropbox, por usuário
-# (home/security/keepassxc.nix, bitwarden.nix, home/desktop/dropbox.nix).
+# do usuário.
+#
+# Papers, OnlyOffice, Xournal++, Zoom, LocalSend, OBS, Kdenlive, Pinta e
+# Inkscape vêm do Flathub (flatpak.nix), assim como os navegadores
+# (firefox.nix e brave.nix) e o Bitwarden (bitwarden.nix). Os dados que já
+# estavam nos apps do nixpkgs vão para ~/.var/app uma vez
+# (home/desktop/nix-to-flatpak.nix). Ficam no nixpkgs:
+#  - os que não estão no Flathub (ghostty, kitty, foot, discos, imv);
+#  - os editores, com as toolchains do host, e o zathura, que o vimtex do
+#    nixvim usa com SyncTeX;
+#  - o que plugins e scripts chamam pela linha de comando (mpv,
+#    gpu-screen-recorder, as TUIs e os utilitários dos plugins);
+#  - o FontForge, que no Flathub não é mantido pelo projeto e só roda em X11.
 {
   flake.modules.nixos.apps =
     { pkgs, ... }:
@@ -14,38 +23,26 @@
         platformTheme = "qt5ct";
       };
 
-      environment.systemPackages = with pkgs; [
-        # Ações de polkit dos gerenciadores de senhas: o polkitd só lê ações de
-        # /run/current-system/sw/share/polkit-1/actions, e os apps vêm do perfil
-        # de cada usuário (home-manager). Sem elas, o desbloqueio por polkit não
-        # aparece (Bitwarden) ou falha no CheckAuthorization (Quick Unlock do
-        # KeePassXC: org.keepassxc.KeePassXC.unlockDatabase). Mesmo pkgs.* do
-        # home-manager (useGlobalPkgs).
-        (runCommand "keepassxc-polkit-actions" { } ''
-          install -Dm644 -t $out/share/polkit-1/actions \
-            ${keepassxc}/share/polkit-1/actions/org.keepassxc.KeePassXC.policy
-        '')
-        (runCommand "bitwarden-desktop-polkit-actions" { } ''
-          install -Dm644 -t $out/share/polkit-1/actions \
-            ${bitwarden-desktop}/share/polkit-1/actions/com.bitwarden.Bitwarden.policy
-        '')
-
-        # PDF e vídeo
-        papers
-        mpv
-
-        # Escritório e notas
-        onlyoffice-desktopeditors
-        xournalpp
+      services.flatpak.packages = [
+        # PDF, escritório e notas
+        "org.gnome.Papers"
+        "org.onlyoffice.desktopeditors"
+        "com.github.xournalpp.xournalpp"
 
         # Rede
-        zoom-us
+        "org.localsend.localsend_app"
+        "us.zoom.Zoom"
 
         # Gráficos, áudio e vídeo
-        obs-studio
-        kdePackages.kdenlive
-        pinta
-        inkscape
+        "com.obsproject.Studio"
+        "org.kde.kdenlive"
+        "com.github.PintaProject.Pinta"
+        "org.inkscape.Inkscape"
+      ];
+
+      environment.systemPackages = with pkgs; [
+        # Vídeo e fontes
+        mpv
         fontforge-gtk
 
         # Terminais
@@ -101,10 +98,10 @@
         nix-search-tv
       ];
 
-      # LocalSend, com a porta aberta para receber arquivos.
-      programs.localsend = {
-        enable = true;
-        openFirewall = true;
+      # A porta do LocalSend precisa estar aberta para receber arquivos.
+      networking.firewall = {
+        allowedTCPPorts = [ 53317 ];
+        allowedUDPPorts = [ 53317 ];
       };
     };
 }

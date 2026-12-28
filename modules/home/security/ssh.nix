@@ -1,67 +1,38 @@
-# Cliente SSH e ssh-agent de todos os usuários. As chaves entram no agente
-# com `ssh-add` (a integração SSHAgent do KeePassXC fica desligada,
-# home/security/keepassxc.nix). O ssh não adiciona chaves ao agente por conta
-# própria.
+# Cliente SSH de todos os usuários, sem ssh-agent próprio: o agente é o do
+# Bitwarden (SSH_AUTH_SOCK em home/security/bitwarden.nix), que só oferece as
+# chaves do cofre e não aceita `ssh-add`. O ssh não adiciona chaves ao agente
+# por conta própria.
 #
 # Com my.sshTpm.enable (home/security/ssh-tpm.nix), o SSH_AUTH_SOCK passa a
-# ser o do ssh-tpm-agent, que oferece as chaves do TPM e repassa a este
-# ssh-agent a busca das demais.
-#
-# SSH_AUTH_SOCK nos shells (pelo módulo do agente) e no environment.d do
-# systemd --user: o Umbriel, a Noctalia, o KeePassXC e tudo o que eles abrem o
-# herdam.
+# ser o do ssh-tpm-agent, que oferece as chaves do TPM e repassa ao Bitwarden a
+# busca das demais.
 #
 # Sem ControlMaster no sistema instalado: ele fica só na config SSH da
 # instalação (scripts/import-ssh-yubikey.sh, usada pelo install.sh).
 #
-# Askpass do agente: o mesmo painel da Noctalia dos shells
-# (security/secret-prompts.nix). O agente só pergunta algo pelas chaves que
-# guarda: a confirmação das adicionadas com `ssh-add -c` e, nas FIDO, o aviso
-# de toque e o PIN das criadas com verify-required.
-#
 # Chaves SSH residentes da YubiKey: instaladas em Configurações > Segurança da
-# Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git
-# (IdentitiesOnly, reuso de conexão opcional) com o agente que o usuário
-# escolher para o host:
-#  - Sem agente (o padrão; IdentityAgent none): o ssh usa a cópia em ~/.ssh e
-#    pede o PIN e o toque a cada conexão.
-#  - Pelo agente: se a chave estiver nele (`ssh-add -K`, o PIN pelo painel),
-#    o agente assina, e cada uso pede o toque, avisado pelo painel; senão, o
-#    ssh usa a cópia em ~/.ssh. Serve ao encaminhamento do agente e a
-#    programas sem terminal; `ssh-add -D` tira as chaves.
-#  - Pelo agente, carregando a chave (AddKeysToAgent yes): a primeira
-#    conexão coloca a chave no agente. O AddKeysToAgent "no" do Host * abaixo
-#    não vale para esses hosts: o config.d vem antes.
-# Nas chaves criadas com verify-required, o agente pede o PIN a cada uso; o
-# askpass mostra o aviso de toque depois dele. Carregar as chaves no login não
-# é automático: exigiria a YubiKey e o PIN ao entrar.
+# Noctalia, que escreve ~/.ssh/config.d/<host>.conf para os hosts git. Deixe-as
+# sem agente (o padrão; IdentityAgent none): o ssh usa a cópia em ~/.ssh e pede
+# o PIN e o toque a cada conexão. As opções que carregam a chave no agente não
+# funcionam com o do Bitwarden.
 #
 # Override local: ~/.ssh/config.d/*.conf, incluído ANTES dos blocos gerados
 # (no ssh, vale o primeiro valor encontrado para cada opção).
 {
-  flake.modules.homeManager.ssh =
-    { config, osConfig, ... }:
-    {
-      services.ssh-agent = {
-        enable = true;
-        askpassword = {
-          enable = true;
-          program = osConfig.programs.ssh.askPassword;
-        };
-      };
-      systemd.user.sessionVariables.SSH_AUTH_SOCK = "\${XDG_RUNTIME_DIR}/${config.services.ssh-agent.socket}";
+  flake.modules.homeManager.ssh = {
+    services.ssh-agent.enable = false;
 
-      programs.ssh = {
-        enable = true;
-        enableDefaultConfig = false;
-        includes = [ "~/.ssh/config.d/*.conf" ];
-        settings."*" = {
-          AddKeysToAgent = "no";
-          ServerAliveInterval = 60;
-          ServerAliveCountMax = 3;
-        };
+    programs.ssh = {
+      enable = true;
+      enableDefaultConfig = false;
+      includes = [ "~/.ssh/config.d/*.conf" ];
+      settings."*" = {
+        AddKeysToAgent = "no";
+        ServerAliveInterval = 60;
+        ServerAliveCountMax = 3;
       };
-
-      home.file.".ssh/config.d/.keep".text = "";
     };
+
+    home.file.".ssh/config.d/.keep".text = "";
+  };
 }

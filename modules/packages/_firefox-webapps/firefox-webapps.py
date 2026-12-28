@@ -9,13 +9,14 @@
   firefox-webapps launch <id>  abre o web app
   firefox-webapps list         web apps declarados e o id de cada um
 
-A configuração (Firefox, perfil e web apps) vem do JSON em
+A configuração (Firefox em Flatpak, perfil e web apps) vem do JSON em
 $FIREFOX_WEBAPPS_CONFIG, gerado pelo home-manager.
 """
 import io
 import json
 import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -34,6 +35,7 @@ def xdg(var, default):
 
 
 PROFILE = CONFIG["profileDir"]
+SANDBOX_PROFILE = CONFIG["sandboxProfileDir"]
 CONTAINERS = os.path.join(PROFILE, "containers.json")
 TASKBAR_TABS = os.path.join(PROFILE, "taskbartabs")
 REGISTRY = os.path.join(TASKBAR_TABS, "taskbartabs.json")
@@ -56,17 +58,18 @@ def log(msg):
 
 
 def firefox_running():
-    """Se o Firefox está com o perfil aberto.
+    """Se há uma instância do Flatpak do Firefox deste usuário em execução.
 
-    O symlink `lock` do perfil aponta para "<ip>:+<pid>" enquanto o Firefox
-    roda; um lock de um processo que já não existe (queda) não conta.
+    O symlink `lock` do perfil não serve: o pid dele é o do namespace do
+    sandbox, que não existe no host. Na dúvida (falha ao consultar), trata
+    como aberto.
     """
     try:
-        target = os.readlink(os.path.join(PROFILE, "lock"))
-    except OSError:
-        return False
-    pid = target.rpartition("+")[2]
-    return pid.isdigit() and os.path.exists(f"/proc/{pid}")
+        out = subprocess.run([CONFIG["flatpak"], "ps", "--columns=application"],
+                             capture_output=True, text=True, check=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return CONFIG["appId"] in out.split()
 
 
 def write_atomic(path, data, mode=0o644):
@@ -134,7 +137,7 @@ def registry(ids):
 def exec_args(app_id, container_id):
     app = CONFIG["webapps"][app_id]
     return [CONFIG["firefox"], "-taskbar-tab", app_uuid(app_id), "-new-window", app["url"],
-            "-profile", PROFILE, "-container", str(container_id)]
+            "-profile", SANDBOX_PROFILE, "-container", str(container_id)]
 
 
 def launchers(ids):
@@ -150,7 +153,7 @@ def launchers(ids):
             "[Desktop Entry]",
             "Type=Application",
             f"Name={app['name']}",
-            f"Icon={icon if os.path.exists(icon) else CONFIG['icon']}",
+            f"Icon={icon if os.path.exists(icon) else CONFIG['appId']}",
             "Exec=" + " ".join(shlex.quote(a) for a in args),
             f"StartupWMClass={name}",
             "Categories=Network;WebBrowser;",

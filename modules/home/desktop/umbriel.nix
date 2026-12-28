@@ -159,15 +159,13 @@
           "Mod+Shift+F" = once "spawn ${config.my.fileManagerApp.command}";
           "Mod+Shift+N" = once "spawn ${cfg.terminal} -e nvim";
           "Mod+Shift+D" = once "spawn ${cfg.terminal} -e lazydocker";
-          # Gerenciador de senhas padrão (home/security/password-manager.nix).
-          "Mod+Shift+Slash" = once "spawn password-manager open";
+          "Mod+Shift+Slash" = once "spawn bitwarden";
           "Mod+Shift+T" = once "spawn ${cfg.terminal} -e btop";
           "Mod+Shift+Q" = calculator;
           "XF86Calculator" = calculator;
 
-          # Web apps (my.webappBrowser): Taskbar Tabs do Firefox nos seus
-          # containers (home/desktop/firefox.nix) ou PWAs do Chrome
-          # (home/desktop/chrome.nix).
+          # Web apps: Taskbar Tabs do Firefox nos seus containers
+          # (home/desktop/firefox.nix).
           "Mod+Shift+Y" = once "spawn webapp youtube";
           "Mod+Shift+Alt+G" = once "spawn webapp whatsapp";
           "Mod+Shift+Ctrl+G" = once "spawn webapp google-messages";
@@ -319,17 +317,6 @@
             match.app_id = "^firefox\\.webapp-";
             default_maximize = true;
             default_windowed_fullscreen = true;
-          }
-          # PWAs do Chrome (classe chrome-<app id>-<perfil>): maximizados, mas
-          # fora do fullscreen dentro do tile, com a barra de ferramentas do
-          # PWA. Sem a barra de título do Umbriel (nem o botão de fechar),
-          # mesmo que ela seja ligada no resto; com a barra de título do
-          # sistema no Chrome (nixos/desktop/chrome.nix), o PWA não desenha a
-          # sua.
-          {
-            match.app_id = "^chrome-[a-p]{32}-";
-            default_maximize = true;
-            title_bar = "off";
           }
           # Console Quake: centralizado, colado no topo, metade da tela.
           {

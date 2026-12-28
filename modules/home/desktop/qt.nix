@@ -1,4 +1,4 @@
-# Aparência dos apps Qt (KeePassXC, OBS...) pelo qt5ct/qt6ct, o tema de
+# Aparência dos apps Qt (do nixpkgs) pelo qt5ct/qt6ct, o tema de
 # plataforma do sistema (qt.platformTheme em nixos/desktop/apps.nix).
 #
 #  - Fontes: as mesmas do GTK (Adwaita Sans e Adwaita Mono, 11 pt). Sem isto,

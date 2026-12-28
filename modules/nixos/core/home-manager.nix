@@ -16,7 +16,7 @@
 # motivo, ficam sem o serviço de primeira ativação (a receita de criação da
 # conta a faz com o home aberto).
 # my.homes reúne a configuração HM de todos, nos dois modos, para os módulos
-# NixOS que consultam opções dos usuários (ex.: o Brave, em nixos/desktop/brave.nix).
+# NixOS que consultam opções dos usuários (ex.: my.sshTpm.enable, em nixos/security/tpm2.nix).
 { config, inputs, ... }:
 let
   inherit (config.my) users;
