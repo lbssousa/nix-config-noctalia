@@ -2,8 +2,8 @@
 
 Configuração NixOS (flake) com o compositor **Umbriel**, a shell **Noctalia** e
 o **Noctalia Greeter**, inspirada no [Omarchy](https://omarchy.org): atalhos,
-tema Tokyo Night, web apps, prompt e TUIs do Omarchy, com todos os apps do
-nixpkgs (sem Flatpak). Sucessor do [nix-config](https://github.com/lbssousa/nix-config).
+tema Tokyo Night, web apps, prompt e TUIs do Omarchy, com os apps do
+nixpkgs e o Flatpak (Bazaar) para os demais. Sucessor do [nix-config](https://github.com/lbssousa/nix-config).
 
 - Root efêmero (`/` em tmpfs) com [preservation](https://github.com/nix-community/preservation);
   btrfs sobre LVM sobre LUKS, swap com hibernação.
@@ -157,13 +157,12 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   Ainda fora do nixpkgs, vem do flake do próprio projeto
   (`github:noctalia-dev/luciole`), compilado no [cache binário](#cache-binário),
   e segue as cores da Noctalia pelo template que vem no pacote.
-- **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`). Sem Flatpak: os dados que estavam em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
-- **cpak** ([cpak.it](https://cpak.it)): aplicativos de imagens OCI em sandbox
-  rootless (namespaces, seccomp, Landlock), com integração ao desktop. Vem do
-  flake do próprio projeto (`github:Containerpak/cpak/v2`, `services.cpak`),
-  compilado localmente. Os pacotes ficam em `~/.local/share/cpak`, no `/home`.
-  O estado de sistema (sessões e ledger de integridade) fica em
-  `/var/lib/cpak`, no subvolume `@cpak`, porque o `/` é efêmero.
+- **Apps de usuário** (nixpkgs, `modules/nixos/desktop/apps.nix`): Papers, mpv (decodificação por hardware), OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta, Inkscape e FontForge, além dos terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`). Os dados que já estiveram em `~/.var/app/<id>` (inclusive os perfis do Firefox e do Brave) voltam para os caminhos nativos uma vez, na ativação (`home/desktop/flatpak-to-nix.nix`); `~/.var/app` fica, para apagar à mão.
+- **Flatpak** (Flathub), com o **Bazaar** pré-instalado, para o que não vem do
+  nixpkgs: declarado com o [nix-flatpak](https://github.com/gmodena/nix-flatpak)
+  (`modules/nixos/desktop/flatpak.nix`), com atualização diária. O que for
+  instalado à mão fica. Os Flatpaks do sistema ficam em `/var/lib/flatpak`, no
+  subvolume `@flatpak`, porque o `/` é efêmero; os dados, em `~/.var/app`.
 - **Game Vibes** do Omarchy 4.6.1 (MIT, pacote `game-vibes`): jogos em
   three.js e o Studio, um servidor local aberto como web app no Brave Origin,
   para criar e mudar jogos em `~/Games/vibes` com o Claude Code e os outros

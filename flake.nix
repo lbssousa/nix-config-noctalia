@@ -56,13 +56,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # cpak (cpak.it): aplicativos de imagens OCI em sandbox rootless, com o
-    # módulo NixOS do próprio projeto (desktop/cpak.nix). Sem cache binário:
-    # compila localmente, com o nixpkgs deste flake.
-    cpak = {
-      url = "github:Containerpak/cpak/v2";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # Flatpaks declarativos (o Bazaar e o remoto do Flathub): desktop/flatpak.nix.
+    nix-flatpak.url = "github:gmodena/nix-flatpak/v0.8.0";
 
     # Superwhisper (superwhisper.com): ditado por voz, empacotado pelo próprio
     # projeto, com o módulo home-manager dele (desktop/superwhisper.nix).

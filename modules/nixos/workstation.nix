@@ -44,7 +44,7 @@ in
       m.brave
       m.apps
       m.file-manager
-      m.cpak
+      m.flatpak
       # periféricos e rede
       m.printing
       m.wifi-home

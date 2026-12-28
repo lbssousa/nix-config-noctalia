@@ -96,7 +96,7 @@ Depois da confirmação, o script:
 2. grava o disco em `modules/hosts/<host>/default.nix`;
 3. particiona com o disko (`--flake .#<host>`): ESP + LUKS (`crypted`) → LVM
    (`root_vg`: swap para hibernação + btrfs com `@home @nix @persist @log
-   @containers @cpak @snapshots`); `/` é tmpfs;
+   @containers @flatpak @snapshots`); `/` é tmpfs;
 4. cria a chave de recuperação do LUKS e uma chave de cadastro temporária
    (ver [Desbloqueio do LUKS por TPM2](#desbloqueio-do-luks-por-tpm2));
    `--no-tpm2-auto-enroll` pula isso;
@@ -164,7 +164,8 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a
   chave.
-- Os apps gráficos vêm todos do nixpkgs (sem Flatpak). O KeePassXC sobe na
+- Os apps gráficos vêm do nixpkgs. O Bazaar (Flatpak) é instalado no primeiro
+  boot com rede. O KeePassXC sobe na
   bandeja; abra nele o cofre pessoal (o Dropbox do `abutre` o sincroniza
   depois do login na conta).
 
@@ -176,8 +177,24 @@ os dados de `~/.var/app/<id>` para os caminhos nativos
 OBS, Inkscape, Kdenlive, Xournal++, Zoom, OnlyOffice, Pinta, FontForge e
 LocalSend. O que já existia no destino (a cópia de antes do Flatpak) fica ao
 lado, com o sufixo `.antes-do-nix`. Com o navegador aberto, o perfil dele
-fica para a ativação seguinte. `~/.var/app` não é apagado; apague-o (e o
-`/persist/var/lib/flatpak`) quando conferir os apps.
+fica para a ativação seguinte. `~/.var/app` não é apagado; apague os dados
+migrados (e o `/persist/var/lib/flatpak`) quando conferir os apps.
+
+### Subvolume `@flatpak` num host já instalado
+
+O disko só cria os subvolumes na instalação. Num host instalado antes do
+`@flatpak`, crie-o **antes** do switch; sem ele, a montagem de
+`/var/lib/flatpak` falha e o boot cai no modo de emergência:
+
+```bash
+run0 sh -c 'mkdir -p /run/btrfs-top &&
+  mount -o subvolid=5 /dev/root_vg/root /run/btrfs-top &&
+  btrfs subvolume create /run/btrfs-top/@flatpak &&
+  umount /run/btrfs-top'
+```
+
+O `@cpak`, que saiu, pode ser apagado do mesmo jeito depois do reboot
+(`btrfs subvolume delete /run/btrfs-top/@cpak`).
 
 O Bitwarden saiu: as senhas ficam no KeePassXC e as chaves SSH também (marque
 cada chave para o agente SSH na entrada do KeePassXC). O agente passa a ser o

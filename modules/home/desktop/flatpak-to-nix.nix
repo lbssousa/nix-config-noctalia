@@ -4,6 +4,8 @@
 # guardado ao lado com o sufixo .antes-do-nix; ~/.var/app fica intacto, para o
 # usuário apagar quando quiser. Uma marca em
 # ~/.local/state/nix-config/flatpak-to-nix/<nome> impede a repetição.
+# Quem não tem o que migrar também é marcado: um Flatpak instalado depois (pelo
+# Bazaar, desktop/flatpak.nix) não substitui a configuração do app nativo.
 #
 # Roda antes do checkLinkTargets: os perfis do Firefox e do Brave têm arquivos
 # do home-manager (user.js, manifesto do KeePassXC), que são ligados depois,
@@ -126,6 +128,9 @@
             run touch ${mark}
             noteEcho "flatpak-to-nix: ${name} copiado de ~/.var/app/${m.app}."
             ${lib.optionalString (m ? process) "fi"}
+          elif [[ ! -e ${mark} ]]; then
+            run mkdir -p ${lib.escapeShellArg state}
+            run touch ${mark}
           fi
         '';
     in

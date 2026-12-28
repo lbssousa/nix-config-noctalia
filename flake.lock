@@ -1,26 +1,5 @@
 {
   "nodes": {
-    "cpak": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798335206,
-        "narHash": "sha256-6xVE3UKwsl2RHF3E1Qz9gunGQ3YqFOVgA5nHViTzoIs=",
-        "owner": "Containerpak",
-        "repo": "cpak",
-        "rev": "f249871819f047d02b9154133d4bbe3133dfd96e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Containerpak",
-        "ref": "v2",
-        "repo": "cpak",
-        "type": "github"
-      }
-    },
     "crane": {
       "locked": {
         "lastModified": 1789760033,
@@ -211,6 +190,22 @@
       "original": {
         "owner": "noctalia-dev",
         "repo": "luciole",
+        "type": "github"
+      }
+    },
+    "nix-flatpak": {
+      "locked": {
+        "lastModified": 1791644091,
+        "narHash": "sha256-nw4/Nzl13+A45km82FF4rXo9O7fGfXNk98UqyTRozog=",
+        "owner": "gmodena",
+        "repo": "nix-flatpak",
+        "rev": "7c7c1739cf476c2f85642f441f967cd91f479d2c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "gmodena",
+        "ref": "v0.8.0",
+        "repo": "nix-flatpak",
         "type": "github"
       }
     },
@@ -438,13 +433,13 @@
     },
     "root": {
       "inputs": {
-        "cpak": "cpak",
         "disko": "disko",
         "flake-parts": "flake-parts",
         "greetd": "greetd",
         "home-manager": "home-manager",
         "import-tree": "import-tree",
         "lanzaboote": "lanzaboote",
+        "nix-flatpak": "nix-flatpak",
         "nix-secrets": "nix-secrets",
         "nixpkgs": [
           "noctalia-nix",

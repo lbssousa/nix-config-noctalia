@@ -508,60 +508,64 @@
       };
 
       config = {
-        systemd.services."greetd-switch@" = {
-          description = "Second greetd login screen for switching users (%i)";
-          after = [
-            "systemd-user-sessions.service"
-            "plymouth-quit-wait.service"
+        systemd = {
+          services = {
+            "greetd-switch@" = {
+              description = "Second greetd login screen for switching users (%i)";
+              after = [
+                "systemd-user-sessions.service"
+                "plymouth-quit-wait.service"
+              ];
+              wants = [ "systemd-user-sessions.service" ];
+              restartIfChanged = false;
+              serviceConfig = {
+                ExecStart = "${start} %i";
+                # O greetd sai com 1 quando o greeter encerra sem sessão: é o fim
+                # esperado da instância.
+                SuccessExitStatus = 1;
+                ExecStopPost = [
+                  "${lib.getExe reapGreeter} %i"
+                  "${pkgs.coreutils}/bin/rm -rf /run/greetd-switch/%i /run/greetd-switch/%i.toml"
+                ];
+                IgnoreSIGPIPE = false;
+                SendSIGHUP = true;
+                TimeoutStopSec = "30s";
+                KeyringMode = "shared";
+              };
+            };
+
+            "greetd-switch-fprint@" = {
+              description = "Unlock %I's open session by fingerprint, for the greeter";
+              restartIfChanged = false;
+              serviceConfig = {
+                # O nome vem do usuário do greeter: o script confere antes de usar.
+                ExecStartPre = "${lib.getExe fprintPrepare} %I";
+                ExecStart = "${lib.getExe fprintVerify} %I";
+                # O arquivo fica até a próxima execução: o cliente pode chegar
+                # depois do fim, e lê a palavra final.
+                # Não fica esperando um dedo para sempre.
+                RuntimeMaxSec = "5min";
+              };
+            };
+
+            greetd-switch-fprint-reset = {
+              description = "Reset the greeter's fingerprint attempts when a session is unlocked";
+              wantedBy = [ "multi-user.target" ];
+              after = [ "systemd-logind.service" ];
+              serviceConfig = {
+                ExecStart = lib.getExe fprintReset;
+                Restart = "always";
+                RestartSec = "2s";
+              };
+            };
+          };
+
+          tmpfiles.rules = [
+            "d /run/greetd-switch 0755 root root -"
+            "d ${fprintDir} 0750 root ${greeterGroup} -"
+            "d ${fprintFailDir} 0700 root root -"
           ];
-          wants = [ "systemd-user-sessions.service" ];
-          restartIfChanged = false;
-          serviceConfig = {
-            ExecStart = "${start} %i";
-            # O greetd sai com 1 quando o greeter encerra sem sessão: é o fim
-            # esperado da instância.
-            SuccessExitStatus = 1;
-            ExecStopPost = [
-              "${lib.getExe reapGreeter} %i"
-              "${pkgs.coreutils}/bin/rm -rf /run/greetd-switch/%i /run/greetd-switch/%i.toml"
-            ];
-            IgnoreSIGPIPE = false;
-            SendSIGHUP = true;
-            TimeoutStopSec = "30s";
-            KeyringMode = "shared";
-          };
         };
-
-        systemd.services."greetd-switch-fprint@" = {
-          description = "Unlock %I's open session by fingerprint, for the greeter";
-          restartIfChanged = false;
-          serviceConfig = {
-            # O nome vem do usuário do greeter: o script confere antes de usar.
-            ExecStartPre = "${lib.getExe fprintPrepare} %I";
-            ExecStart = "${lib.getExe fprintVerify} %I";
-            # O arquivo fica até a próxima execução: o cliente pode chegar
-            # depois do fim, e lê a palavra final.
-            # Não fica esperando um dedo para sempre.
-            RuntimeMaxSec = "5min";
-          };
-        };
-
-        systemd.services.greetd-switch-fprint-reset = {
-          description = "Reset the greeter's fingerprint attempts when a session is unlocked";
-          wantedBy = [ "multi-user.target" ];
-          after = [ "systemd-logind.service" ];
-          serviceConfig = {
-            ExecStart = lib.getExe fprintReset;
-            Restart = "always";
-            RestartSec = "2s";
-          };
-        };
-
-        systemd.tmpfiles.rules = [
-          "d /run/greetd-switch 0755 root root -"
-          "d ${fprintDir} 0750 root ${greeterGroup} -"
-          "d ${fprintFailDir} 0700 root root -"
-        ];
 
         security.pam.services.greetd-switch.text = lib.mkForce ''
           ${config.security.pam.services.greetd.text}
