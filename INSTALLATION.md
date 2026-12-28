@@ -25,13 +25,19 @@ Como o usuário comum (**sem** sudo):
 
 ```bash
 nix-shell -p git --run "git clone https://github.com/lbssousa/nix-config-noctalia /tmp/nix-config-noctalia"
+bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh
+```
+
+Um diálogo pergunta qual dos dois cofres usar. Para pular o diálogo, indique o
+cofre na segunda linha:
+
+```bash
 # KeePass:
 bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh --database /caminho/do/SecretSpec.kdbx
 # ou Bitwarden:
 bash /tmp/nix-config-noctalia/scripts/install-from-vault.sh --provider bitwarden --email voce@exemplo.com
 ```
 
-Sem `--provider` nem `--database`, um diálogo pergunta qual dos dois usar.
 O `install-from-vault.sh` faz o resto:
 
 1. traz `git`, `openssh`, `gum` e `secretspec` (mais o `bitwarden-cli`, no
