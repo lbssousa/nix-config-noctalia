@@ -115,10 +115,10 @@ Depois da confirmação, o script:
    `my.flakeDir` do host (padrão `/persist/etc/nixos`; em `barbudus` e
    `bigodon`, `~abutre/Projetos/lbssousa/nix-config-noctalia`), com dono
    administrador, e roda `nixos-install`. Para uma conta do systemd-homed
-   (`homed = true`; hoje nenhuma), o que iria para o home dela (o clone,
+   (o padrão), o que iria para o home dela (o clone,
    a chave age pessoal, o `u2f_keys`) fica em `/persist/homed-seed/<usuário>`,
    só do root, até a conta ser criada no primeiro boot;
-9. deixa todos os usuários sem senha e expirados, aplica a senha do root
+9. deixa as contas locais sem senha e expiradas, aplica a senha do root
    escolhida no formulário, grava `/persist/etc/shadow` e registra a
    YubiKey para `pam_u2f` (`~/.config/Yubico/u2f_keys` de cada usuário do
    grupo wheel), se estiver conectada.
@@ -136,36 +136,38 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
 ## Primeiro boot
 
 - O greeter (Noctalia Greeter) mostra o nome completo de cada usuário.
-- Todas as contas são locais e começam sem senha, como no "definir senha no
-  próximo login" do GDM: ao escolher o usuário, o greeter mostra "Primeiro
-  acesso" e pede direto a nova senha e a confirmação, e só então abre a
-  sessão. Isso depende dos patches do greetd e do Noctalia Greeter no overlay
-  (`modules/flake/packages.nix`); se a confirmação não bater, o login volta ao
-  início e a conta continua sem senha. Senha vazia só é aceita enquanto a
-  conta está expirada (`modules/nixos/security/first-login.nix`).
-- Opcional, sem uso hoje: contas do systemd-homed (`homed = true` e
-  `standaloneHome = true` em `modules/users/<usuário>.nix`): antes do
-  greeter, o serviço `homed-firstboot` cria no tty1 cada uma que ainda não existe, com o
-  `homed-create`: home LUKS próprio (UID, grupos e nome da configuração), o
-  que ficou em `/persist/homed-seed` movido para o home e a primeira ativação
-  do home-manager.
-  - Contas do wheel: o serviço pede a senha de cada uma. Ela
-    cifra o home e vale no greeter, na tela de bloqueio, no `run0` e no
-    `sudo`. A YubiKey entra depois: `homectl update <usuário>
-    --fido2-device=auto` (destrava o home com PIN e toque).
+- Todas as contas são do systemd-homed: cada home é uma imagem LUKS própria,
+  aberta pela senha do usuário. Antes do greeter, o serviço `homed-firstboot`
+  cria no tty1 as que ainda não existem:
+  - Contas do wheel (o `abutre`): o serviço pede a senha. Ela cifra o home e
+    vale no greeter, na tela de bloqueio, no `run0` e no `sudo`. A YubiKey
+    entra depois: `homectl update <usuário> --fido2-device=auto` (abre o home
+    com PIN e toque).
   - As demais: nascem com uma senha provisória comum, que o serviço pede uma
-    vez (ou `my.homedProvisionalPassword`, legível no `/nix/store`). O homed
-    não aceita senha vazia, porque ela é a chave do LUKS. No primeiro login, o greeter pede a provisória, a nova senha e a
-    confirmação, e de novo a provisória (a libpam a apaga antes da troca).
-    O home-manager delas é ativado a cada login (`home-manager-sync`), com a
-    geração do último `nixos-rebuild`.
-  - Para criar à mão, ou refazer a preparação de uma conta existente: `just
-    homed-create <usuário> [opções do homectl create]`. Para criar as que
-    faltam sem reiniciar: `run0 homed-firstboot`.
-  - Disco: cada home tem um tamanho fixo enquanto aberto (`diskSize` em
-    `modules/users/<usuário>.nix`, 40G por padrão) e encolhe ao mínimo
-    quando fechado. A redistribuição automática do homed fica desligada: ao abrir um home, ela o esticava até quase todo
-    o espaço livre do disco.
+    vez (ou `my.homedProvisionalPassword`, legível no `/nix/store`). No
+    primeiro login, o greeter pede a provisória, a nova senha e a confirmação,
+    e de novo a provisória. O home-manager delas é ativado a cada login
+    (`home-manager-sync`), com a geração do último `nixos-rebuild`.
+- **Senha esquecida é home perdido:** ela é a chave do LUKS, e nem o root a
+  redefine. Crie uma chave de recuperação para cada conta
+  (`homectl update <usuário> --recovery-key=yes`) e guarde-a no Bitwarden.
+- Para criar uma conta à mão, ou refazer a preparação de uma existente: `just
+  homed-create <usuário> [opções do homectl create]`. Para criar as que faltam
+  sem reiniciar: `run0 homed-firstboot`.
+- **Cota de disco:** todas as contas têm a mesma, calculada em cada host:
+
+  ```
+  cota = (tamanho do disco − reserva do sistema) ÷ número de contas
+  ```
+
+  A reserva é de 30% (`my.homedReservePercent`, no módulo do host). Um disco
+  de 500 GB com 8 contas dá uns 43 GB para cada uma. `homed-quota` mostra o
+  valor em bytes. Se o disco, a reserva ou o número de contas mudar, cada
+  conta passa à cota nova no login seguinte; quem já usa mais que ela fica
+  como está até liberar espaço. Fechado, o home encolhe ao mínimo.
+- Uma conta com `homed = false` em `modules/users/<usuário>.nix` é local:
+  começa sem senha e expirada, e o greeter pede direto a nova senha no
+  "Primeiro acesso" (`modules/nixos/security/first-login.nix`).
 - A chave age pessoal do `abutre` já foi gravada pelo passo 7b na instalação
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a
@@ -193,6 +195,27 @@ originais não são apagados. O perfil do Google Chrome, que saiu, continua em
 `~/.config/google-chrome`.
 
 Depois, abra uma sessão nova para o `SSH_AUTH_SOCK` valer em tudo.
+
+### Contas locais para o systemd-homed num host já instalado
+
+O `/home/<usuário>` de cada conta vai para uma imagem nova no próximo boot:
+
+1. Faça backup. Com `just boot`, crie a geração nova e reinicie; o `just
+   switch` recusa a troca, porque apagaria as contas com a sessão aberta.
+2. Confira a cota: tamanho do disco × 70% ÷ número de contas. Um home maior
+   que ela não é copiado. Nesse caso, reduza-o antes ou diminua
+   `my.homedReservePercent`.
+3. Exporte os volumes do podman rootless (`podman volume export`): os
+   containers não vão para o home novo.
+4. No boot, o `homed-firstboot` pede as senhas no tty1 e copia os homes antes
+   de mostrar o greeter, o que pode demorar.
+
+Os homes antigos ficam em `/home/.antes-do-homed/<usuário>`, só do root. Se
+um não couber ou a cópia falhar em parte, o home novo traz um
+`HOME-ANTERIOR.txt`. Confira tudo e só então apague os antigos: até lá, eles
+ocupam o espaço das cotas. Para voltar a uma geração com as contas locais,
+devolva antes cada diretório ao `/home`; as senhas são definidas de novo no
+primeiro acesso.
 
 ### Subvolume `@flatpak` num host já instalado
 
@@ -409,8 +432,7 @@ ngl / ngc          # lista as gerações / coleta de lixo
 
 ### home-manager standalone
 
-Usuários com `standaloneHome = true` em `modules/users/<usuário>.nix` (o
-`abutre`) têm o home-manager fora do `nixos-rebuild`: o NixOS só avalia o
+Usuários com `standaloneHome = true` (o padrão das contas do homed) têm o home-manager fora do `nixos-rebuild`: o NixOS só avalia o
 perfil (com o mesmo `pkgs` e o `osConfig` do host) e o publica em
 `homeConfigurations."<usuário>@<host>"`. O próprio usuário o aplica, sem run0
 nem rebuild do sistema. O `just switch` aplica também o perfil standalone de

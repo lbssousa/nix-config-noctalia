@@ -38,8 +38,10 @@ let
       # mesmo nixpkgs deste flake (nixpkgs.follows em flake.nix).
       #
       # Na Noctalia, o branch nix-config já compila com
-      # -Dpam_service=noctalia-lock (security/pam-policy.nix) e traz a digital
-      # ao lado da senha na tela de bloqueio (feat/lockscreen-fingerprint), o
+      # -Dpam_service=noctalia-lock e -Dpam_service_security_key=noctalia-lock-key
+      # (security/pam-policy.nix) e traz, na tela de bloqueio, a digital ao lado
+      # da senha (feat/lockscreen-fingerprint) e o PIN da chave de segurança com
+      # um botão para a senha (feat/lockscreen-security-key), o
       # "Trocar usuário" (feat/switch-user), os destaques e o "Usar senha" do
       # polkit, e a página Segurança (com o "Pedir o PIN junto com o toque",
       # que o painel do polkit atende com um campo de PIN).

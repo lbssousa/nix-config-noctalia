@@ -9,14 +9,14 @@
 # como o abutre, home LUKS com btrfs) e a área de espera do instalador, e
 # confere: o login no TTY destranca e monta o home, a senha errada não entra,
 # o "noctalia-lock" (a tela de bloqueio das contas homed) aceita a senha pelo
-# pam_systemd_home, o run0 e o sudo aceitam a senha, e a conta local "bob"
-# segue entrando com o pam_unix. Sem chave FIDO2 aqui: o QEMU não emula o
+# pam_systemd_home, o "noctalia-lock-key" não passa pelo pam_unix, o run0 e o
+# sudo aceitam a senha, e a conta local "bob" segue entrando com o pam_unix. Sem chave FIDO2 aqui: o QEMU não emula o
 # hmac-secret. A conta "carol",
 # provisional (fora do wheel), nasce no mesmo homed-firstboot com a senha
-# provisória, pedida uma vez, e sai com a troca obrigatória ligada e o seu
-# peso na redistribuição do disco; rodar o homed-create de novo devolve à
-# alice o tamanho fixo e a redistribuição desligada que um
-# `--rebalance-weight=` e um resize mudaram.
+# provisória, pedida uma vez, e sai com a troca obrigatória ligada. As duas
+# têm a mesma cota, e rodar o homed-create de novo, ou só entrar na conta,
+# devolve à alice a cota que um resize mudou (o homed-create também desliga a
+# redistribuição). O home que a alice tinha como conta local vai para o novo.
 #
 # greetd-expired-password: primeiro login de uma conta sem senha e expirada
 # (`chage -d 0`), como o "definir senha no próximo login" do GDM. Um greeter
@@ -417,7 +417,6 @@
                       "wheel"
                     ];
                     realName = "Alice Homed";
-                    diskSize = "1G";
                     createArgs = [ "--enforce-password-policy=no" ];
                     inherit homeManager;
                   };
@@ -426,7 +425,6 @@
                     groups = [ "users" ];
                     realName = "Carol Provisória";
                     provisional = true;
-                    diskSize = "768M";
                     inherit homeManager;
                   };
                 };
@@ -438,6 +436,26 @@
                 "d /var/lib/homed-seed/alice/Projetos 0700 root root - -"
                 "f+ /var/lib/homed-seed/alice/Projetos/semente 0644 root root - semente"
               ];
+              # O home de quando a alice era conta local, com o grupo pessoal
+              # do NixOS (outro GID) e o armazenamento do podman rootless.
+              systemd.services.old-home = {
+                requiredBy = [ "homed-firstboot.service" ];
+                before = [ "homed-firstboot.service" ];
+                serviceConfig.Type = "oneshot";
+                script = ''
+                  [ ! -e /var/lib/old-home-done ] || exit 0
+                  home=/home/alice
+                  mkdir -p $home/Documentos $home/.local/share/containers/storage
+                  echo antigo > $home/Documentos/carta
+                  ln -s Documentos/carta $home/atalho
+                  chown -hR 1000:991 $home
+                  chmod 700 $home
+                  echo camada > $home/.local/share/containers/storage/camada
+                  chown 100005:100005 $home/.local/share/containers/storage/camada
+                  mkdir /home/carol
+                  touch /var/lib/old-home-done
+                '';
+              };
 
               users.users.bob = {
                 isNormalUser = true;
@@ -478,15 +496,24 @@
                     # Peso 0 ou ausente: redistribuição desligada.
                     return m["diskSize"], m.get("rebalanceWeight") or 0
 
-                assert disk("alice") == (1024**3, 0), disk("alice")
+                # A mesma cota para todas: 70% do disco, dividido pelas duas contas.
+                quota = int(machine.succeed("homed-quota"))
+                total = int(machine.succeed("df -B1 --output=size /home | tail -n 1"))
+                assert abs(quota - total * 0.7 / 2) < 2 * 1024**2, (quota, total)
+
+                def assert_quota(user):
+                    size, weight = disk(user)
+                    assert abs(size - quota) * 100 <= quota and weight == 0, (user, size, weight, quota)
+
+                assert_quota("alice")
                 # Rodar de novo numa conta que existe só refaz a ativação e
-                # devolve o tamanho fixo, sem redistribuição.
+                # devolve a cota, sem redistribuição.
                 machine.succeed("PASSWORD=${homedPassword} homectl update alice --rebalance-weight=100")
                 machine.succeed("PASSWORD=${homedPassword} homectl resize alice 1536M")
-                assert disk("alice") != (1024**3, 0), disk("alice")
+                assert disk("alice")[0] == 1536 * 1024**2, disk("alice")
                 out = machine.succeed("PASSWORD=${homedPassword} homed-create alice")
                 assert "já existe" in out, out
-                assert disk("alice") == (1024**3, 0), disk("alice")
+                assert_quota("alice")
                 machine.fail("homed-create ninguem")
                 record = json.loads(machine.succeed("homectl inspect --json=short alice"))
                 assert record["uid"] == 1000, record["uid"]
@@ -513,21 +540,47 @@
                 assert root.strip() == "alice", root
                 machine.fail("test -e /var/lib/homed-seed/alice")
 
+            with subtest("o home da conta local vai para o novo, e o original fica"):
+                moved = machine.succeed(
+                    "PASSWORD=${homedPassword} homectl with alice -- sh -c '"
+                    "cat /home/alice/Documentos/carta /home/alice/atalho; stat -c %u:%g /home/alice/Documentos/carta; "
+                    "test ! -e /home/alice/.local/share/containers && test ! -e /home/alice/HOME-ANTERIOR.txt && echo limpo'"
+                )
+                assert moved.split() == ["antigo", "antigo", "1000:1000", "limpo"], moved
+                machine.succeed("grep -qx antigo /home/.antes-do-homed/alice/Documentos/carta")
+                machine.succeed("test -e /home/.antes-do-homed/alice/.local/share/containers/storage/camada")
+                assert machine.succeed("stat -c '%U %a' /home/.antes-do-homed").split() == ["root", "700"]
+                # Vazio, o diretório antigo da carol só saiu do caminho.
+                machine.fail("test -e /home/.antes-do-homed/carol")
+
+            with subtest("subuids na faixa que o home do homed mapeia"):
+                for path in ["/etc/subuid", "/etc/subgid"]:
+                    machine.succeed(f"grep -qx alice:524288:65536 {path}")
+                    machine.succeed(f"grep -qx carol:655360:65536 {path}")
+
             with subtest("conta provisional: senha provisória e troca obrigatória"):
                 carol = json.loads(machine.succeed("homectl inspect --json=short carol"))
                 assert carol["uid"] == 1002, carol["uid"]
                 assert carol.get("passwordChangeNow") is True, carol
-                assert disk("carol") == (768 * 1024**2, 0), disk("carol")
+                assert_quota("carol")
                 machine.succeed("homectl inspect carol | grep -q 'State: inactive'")
                 machine.succeed("echo ${provisionalPassword} | pamtester login carol authenticate")
                 machine.fail("echo ${homedPassword} | pamtester login carol authenticate")
-                # Fechado, o home encolheu do tamanho inicial (1G) ao mínimo.
+                # Fechado, o home encolheu do tamanho inicial ao mínimo.
                 size = int(machine.succeed("stat -c %s /home/carol.home"))
-                assert size < 1024**3, size
+                assert size < quota, size
 
             with subtest("noctalia-lock aceita a senha do homed e recusa a errada"):
                 machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate")
                 machine.fail("echo errada | pamtester noctalia-lock alice authenticate")
+
+            with subtest("noctalia-lock-key não passa pelo pam_unix"):
+                # A senha do homed passaria aqui: o pam_systemd_home a pede, e
+                # quem não responde é o helper da Noctalia.
+                machine.fail("echo ${homedBobPassword} | pamtester noctalia-lock-key bob authenticate")
+
+            # Fora da cota: o homed-session a reaplica no login, sem senha.
+            machine.succeed("PASSWORD=${homedPassword} homectl resize alice 1536M")
 
             with subtest("login no TTY: a senha errada não destranca, a certa monta o home"):
                 # Mensagens do kernel cobrem o prompt do getty; o Enter o redesenha.
@@ -545,11 +598,19 @@
                 machine.sleep(2)
                 machine.send_chars("${homedPassword}\n")
                 machine.wait_until_succeeds("pgrep -u alice fish")
-                machine.succeed("homectl inspect alice | grep -q 'State: active'")
+                # O homed-session pode estar redimensionando o home ("resizing").
+                machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: active'")
                 machine.succeed("findmnt -n -o FSTYPE /home/alice | grep -qx btrfs")
                 machine.send_chars("echo $HOME > /tmp/alice-home\n")
                 machine.wait_for_file("/tmp/alice-home")
                 assert machine.succeed("cat /tmp/alice-home").strip() == "/home/alice"
+
+            with subtest("com o home aberto, a cota volta sem pedir senha"):
+                machine.wait_until_succeeds("systemctl is-active homed-session-alice.service")
+                print(machine.succeed("journalctl -u homed-session-alice.service --no-pager"))
+                assert_quota("alice")
+                fs = int(machine.succeed("df -B1 --output=size /home/alice | tail -n 1"))
+                assert abs(fs - quota) * 100 < 5 * quota, (fs, quota)
 
             with subtest("run0 aceita a senha do homed"):
                 # Sem o "Password:" do login na tela, o prompt esperado é o do run0.

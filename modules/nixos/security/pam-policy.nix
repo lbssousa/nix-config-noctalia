@@ -2,7 +2,8 @@
 #
 #   login (TTY e greetd, que inclui o login)  só a senha
 #   sudo, run0, polkit-1                      digital → FIDO2 → senha
-#   tela de bloqueio                          digital ao lado da senha
+#   tela de bloqueio                          digital ao lado da senha; com uma
+#                                             chave FIDO2, o PIN dela ou a senha
 #
 # Digital: pam_fprintd com até 3 tentativas de 10 s cada; um timeout encerra a
 # etapa e passa à seguinte. FIDO2 (security.fido2Auth): o pam_u2f só pede o
@@ -22,16 +23,28 @@
 # leituras por bloqueio), por isso não há pam_fprintd no "noctalia-lock", a
 # pilha da senha (o padrão seria o "login"). O nome vem da compilação da
 # Noctalia (-Dpam_service, em flake/packages.nix): o noctalia-pam-helper não
-# aceita serviço vindo da configuração do usuário. A chave de segurança não
-# entra na tela de bloqueio.
+# aceita serviço vindo da configuração do usuário.
+#
+# Com uma chave cadastrada conectada, o campo passa a pedir o PIN dela, com um
+# botão para alternar para a senha (e de volta); uma chave sem PIN destranca
+# só com o toque, ao lado da senha. O PIN vai para outra pilha, a
+# "noctalia-lock-key" (-Dpam_service_security_key), que só atende chaves:
+# pam_u2f e, nas contas do homed, pam_systemd_home. Assim, uma senha nunca é
+# tentada como PIN (gastaria uma das poucas tentativas da chave), nem o PIN
+# como senha. Sem a chave, o pam_systemd_home pede a senha também aqui; é o
+# helper da Noctalia que só responde a pedidos de PIN nesta pilha. A tela
+# fica então na senha.
 #
 # Contas do systemd-homed (security/homed.nix): o NixOS põe o
 # pam_systemd_home, "sufficient", logo antes do pam_unix de cada pilha. Ele
 # destranca o home com a senha ou com a chave FIDO2 cadastrada no homed (PIN e
 # toque); para as contas locais responde "usuário desconhecido" e a pilha
 # segue. No sudo, run0 e polkit a digital e o pam_u2f continuam antes dele.
-# Na tela de bloqueio, essas contas ficam sem a digital e usam só o
-# "noctalia-lock" (home/desktop/noctalia.nix).
+# Na tela de bloqueio, essas contas ficam sem a digital
+# (home/desktop/noctalia.nix). Com uma chave cadastrada, o pam_systemd_home
+# pede o PIN antes da senha, mesmo sem a chave conectada; por isso, no
+# "noctalia-lock", um pam_unix "optional" vem antes dele só para pedir a
+# senha, que o pam_systemd_home então usa direto.
 #
 # No painel do polkit da Noctalia, o botão "Usar senha" cria o sinalizador
 # /run/user/<uid>/noctalia-polkit-use-password e reinicia a sessão: um
@@ -64,6 +77,9 @@
         polkit.fprintAuth
         polkit.u2f.enable
       ];
+
+      homed = config.services.homed.enable;
+      lockAuth = config.security.pam.services.noctalia-lock.rules.auth;
 
       fprintdSettings = {
         max-tries = 3;
@@ -112,6 +128,19 @@
         noctalia-lock = {
           fprintAuth = false;
           u2f.enable = false;
+          rules.auth.password-first = lib.mkIf homed {
+            control = "optional";
+            modulePath = config.security.pam.pam_unixModulePath;
+            order = lockAuth.systemd_home.order - 10;
+          };
+        };
+
+        # Só chaves: o pam_u2f vem do padrão (security.pam.u2f) e o
+        # pam_systemd_home, com o homed ligado, do NixOS. Sem nenhum dos dois,
+        # sobra o pam_deny.
+        noctalia-lock-key = {
+          fprintAuth = false;
+          unixAuth = false;
         };
       };
     };

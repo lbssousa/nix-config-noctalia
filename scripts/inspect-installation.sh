@@ -254,6 +254,17 @@ fi
 
 section "3. Defined users (/etc/passwd)"
 
+# systemd-homed accounts (my.users.<user>.homed) aren't in /etc/passwd: the
+# first boot creates them from this file. /etc/static points into the store
+# of the installed system.
+_homed_users=()
+_homed_json="$ROOT$(readlink "$ROOT/etc/static" 2>/dev/null || true)/homed-users.json"
+[[ -L "$_homed_json" ]] && _homed_json="$ROOT$(readlink "$_homed_json")"
+if [[ -f "$_homed_json" ]]; then
+  mapfile -t _homed_users < <(grep -oP '"\K[^"]+(?=":\{)' "$_homed_json")
+  ok "systemd-homed accounts, created on the first boot: ${_homed_users[*]}"
+fi
+
 if [[ -f "$ROOT/etc/passwd" ]]; then
   ok "/etc/passwd found"
   # Show normal users (UID >= 1000, except nobody)
@@ -264,7 +275,7 @@ if [[ -f "$ROOT/etc/passwd" ]]; then
     echo "$_normal_users" | while read -r _line; do
       info "  → $_line"
     done
-  else
+  elif [[ ${#_homed_users[@]} -eq 0 ]]; then
     fail "No normal user (UID >= 1000) found in /etc/passwd"
     warn "Check that the user files exist in modules/users/ (and are git-indexed)"
     warn "and that nixos-install completed successfully."
@@ -337,7 +348,7 @@ if [[ -f "$ROOT/persist/etc/shadow" ]]; then
       [[ "$_hash" == '$'* ]] && _has_password=true
     fi
   done < "$ROOT/persist/etc/shadow" 2>/dev/null || true
-  if [[ "$_has_password" == "false" ]]; then
+  if [[ "$_has_password" == "false" && ${#_homed_users[@]} -eq 0 ]]; then
     warn "No user or root has a password set in /persist/etc/shadow."
     warn "Passwords may have been lost. Check step 8 of install.sh."
   fi

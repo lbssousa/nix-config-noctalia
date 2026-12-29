@@ -171,8 +171,8 @@
           shell.session.power.switch_user = lib.mkDefault "/run/current-system/sw/bin/greetd-switch-user";
 
           # Contas do homed (security/homed.nix): só um segredo destranca o home,
-          # e a digital não fornece um. Sem ela, a tela de bloqueio fica só com
-          # o "noctalia-lock", onde o pam_systemd_home confere o segredo.
+          # e a digital não fornece um. A tela de bloqueio fica com a senha
+          # e a chave de segurança, que o pam_systemd_home confere.
           lockscreen = lib.mkIf config.my.homed {
             fingerprint = false;
           };

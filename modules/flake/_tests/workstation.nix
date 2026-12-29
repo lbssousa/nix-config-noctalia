@@ -40,6 +40,23 @@ let
       };
     };
 
+  # Primeiro boot: o homed-firstboot (security/homed.nix) pede no tty1 a senha
+  # do abutre; as demais contas nascem com a provisória do teste.
+  adminPassword = "S3nha-do-Admin";
+  userPassword = "S3nha-da-Sessao";
+  firstboot = ''
+    def answer_tty(prompt, text):
+        machine.wait_until_succeeds(f"grep -a -q {prompt!r} /dev/vcs1", timeout=600)
+        machine.sleep(2)
+        machine.send_chars(text + "\n")
+
+    def firstboot():
+        answer_tty("Senha nova de abutre", "${adminPassword}")
+        answer_tty("Repita a senha", "${adminPassword}")
+        machine.wait_for_unit("homed-firstboot.service", timeout=1800)
+
+  '';
+
   # Teste com os módulos de um host (lista de my.hosts.<host>.modules ou
   # outra composição) mais o adaptador. Os módulos mexem em nixpkgs.* (o
   # overlay da família Noctalia, allowUnfree): o pkgs do nó vem deles.
@@ -51,7 +68,8 @@ let
       extraConfig ? { },
     }:
     pkgs.testers.runNixOSTest {
-      inherit name testScript;
+      inherit name;
+      testScript = firstboot + testScript;
       enableOCR = true;
       node = {
         specialArgs = { inherit inputs self; };
@@ -63,6 +81,7 @@ let
           extraConfig
         ];
         networking.hostName = lib.mkForce name;
+        my.homedProvisionalPassword = userPassword;
       };
     };
 
@@ -75,8 +94,20 @@ let
       name = "host-${host}";
       modules = flakeConfig.my.hosts.${host}.modules;
       testScript = ''
+        import json
+
         machine.start()
+        firstboot()
         machine.wait_for_unit("multi-user.target", timeout=600)
+
+        with subtest("todas as contas no homed, com a mesma cota"):
+            users = json.loads(machine.succeed("cat /etc/homed-users.json"))
+            assert "abutre" in users and len(users) >= 8, users
+            quota = int(machine.succeed("homed-quota"))
+            for user in users:
+                record = json.loads(machine.succeed(f"homectl inspect --json=short {user}"))
+                (size,) = [m["diskSize"] for m in record["perMachine"] if "diskSize" in m]
+                assert abs(size - quota) * 100 <= quota, (user, size, quota)
 
         with subtest("nenhuma unit com falha"):
             machine.wait_until_succeeds("systemctl is-system-running --wait | grep -Eq 'running|degraded'", timeout=300)
@@ -134,12 +165,18 @@ in
             neededForBoot = true;
           };
         };
+        # As contas de my.users são do homed; as locais (core/users.nix) nascem
+        # assim, sem senha.
+        users.users.local = {
+          isNormalUser = true;
+          initialHashedPassword = "";
+        };
       };
 
     testScript = ''
       import re
 
-      user = "coelho"
+      user = "local"
 
       def initial_passwords_checked():
           # Oneshot sem RemainAfterExit: termina "inactive".
@@ -234,10 +271,10 @@ in
       import shlex
 
       user = "coelho"
-      password = "S3nha-da-Sessao"
+      password = "${userPassword}"
       # O coelho não está no wheel: o polkit (auth_admin) pede a senha de um
       # administrador, o abutre.
-      admin_password = "S3nha-do-Admin"
+      admin_password = "${adminPassword}"
 
       def in_session(unit, script):
           # Como os apps que a Noctalia lança (launch_apps_as_systemd_services):
@@ -260,10 +297,20 @@ in
           machine.sleep(3)
           machine.send_chars(text + "\n")
 
+      def panel_open(unit):
+          # Sem OCR: o tesseract não termina com o fundo desfocado destes
+          # painéis. Quem prova que o painel abriu é a resposta, conferida
+          # depois na saída do programa.
+          machine.wait_until_succeeds(
+              f"systemctl --user --machine={user}@.host is-active --quiet {unit}.service", timeout=60
+          )
+          machine.sleep(20)
+
       machine.start()
+      firstboot()
       machine.wait_for_unit("multi-user.target", timeout=600)
-      # As contas nascem sem senha e expiradas (core/users.nix): define as duas.
-      machine.succeed(f"printf '%s\\n' '{user}:{password}' 'abutre:{admin_password}' | chpasswd")
+      # A troca obrigatória da provisória tem teste próprio (homed-first-login).
+      machine.succeed(f"PASSWORD={password} homectl update {user} --password-change-now=no")
 
       with subtest("o greeter abre na senha do coelho"):
           machine.wait_for_unit("display-manager.service")
@@ -303,7 +350,7 @@ in
 
       with subtest("ssh-askpass num painel da Noctalia"):
           in_session("askpass", '"$SSH_ASKPASS" "Frase do teste:"')
-          machine.wait_for_text("Frase do teste", timeout=300)
+          panel_open("askpass")
           machine.screenshot("askpass")
           answer("frase-askpass")
           machine.wait_until_succeeds("grep -qx frase-askpass /tmp/askpass.out", timeout=120)
@@ -316,7 +363,7 @@ in
               "pinentry",
               f"{{ printf 'SETDESC Teste do pinentry\\nGETPIN\\n'; sleep 900; }} | {pinentry}",
           )
-          machine.wait_for_text("pinentry", timeout=300)
+          panel_open("pinentry")
           machine.screenshot("pinentry")
           answer("frase-pinentry")
           machine.wait_until_succeeds("grep -qx 'D frase-pinentry' /tmp/pinentry.out", timeout=120)

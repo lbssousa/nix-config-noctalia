@@ -130,11 +130,17 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 - **Senha expirada no login gráfico:** patches no greetd (fork [lbssousa/greetd](https://github.com/lbssousa/greetd); chama
   `pam_chauthtok` quando o PAM devolve `NEW_AUTHTOK_REQD`) e no greeter
   (mostra cada prompt no campo). Como no "definir senha no próximo login"
-  do GDM, toda conta local nova nasce sem senha e expirada: ao escolher o
-  usuário, o greeter pede direto a nova senha e a confirmação (`nullresetok`
-  no PAM: senha vazia só entra enquanto expirada). As contas do systemd-homed
-  fora do wheel nascem com uma senha provisória comum e a troca obrigatória
+  do GDM, uma conta local (`homed = false`) nasce sem senha e expirada, e o
+  greeter pede direto a nova senha e a confirmação (`nullresetok` no PAM:
+  senha vazia só entra enquanto expirada). As contas do systemd-homed fora do
+  wheel nascem com uma senha provisória comum e a troca obrigatória
   (`passwordChangeNow`), pedida no mesmo fluxo.
+- **systemd-homed em todas as contas:** cada home é uma imagem LUKS própria,
+  trancada fora da sessão, com a mesma cota de disco, calculada pelo tamanho
+  do disco, a reserva do sistema (`my.homedReservePercent`) e o número de
+  contas. Ver [Primeiro boot](INSTALLATION.md#primeiro-boot).
+- **Chave de segurança na tela de bloqueio:** com uma chave FIDO2 cadastrada
+  conectada, o campo pede o PIN dela, com um botão para alternar para a senha.
 - **Firefox** (Flatpak) é o navegador padrão de todos (salvo `my.browser` por usuário) e o da dock. Sem políticas: as extensões vêm da sincronização com a conta Mozilla ou são instaladas à mão.
   - **Web apps** (`my.firefox.webapps`): cada um é uma Taskbar Tab criada no perfil, aberta por `webapp <id>` em *tiled fullscreen* no Umbriel: WhatsApp, Teams, YouTube e Google Maps/Photos/Messages/Contacts. Os ícones ficam em `assets/webapps`.
   - **Containers:** cada web app abre no container da sua empresa (Facebook, Microsoft, Google) se ele existir. Quem os cria são as extensões Facebook Container, Google Container e Better Microsoft Container; depois de instalá-las, feche o Firefox e rode `firefox-webapps apply` (ou entre de novo na sessão).

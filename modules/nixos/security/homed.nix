@@ -40,19 +40,38 @@
 # `just home switch`: o home-manager-sync, serviço de usuário, ativa no login
 # a geração do último nixos-rebuild quando ela difere do perfil ativo.
 #
-# Espaço em disco: cada home LUKS tem um tamanho fixo enquanto aberto
-# (my.users.<u>.diskSize) e o homed o encolhe ao mínimo no logout e o devolve
-# no login (auto-resize-mode shrink-and-grow, padrão com btrfs). Sem tamanho,
-# o homectl daria 85% do espaço livre ao home. A redistribuição automática
-# (--rebalance-weight) fica desligada: no systemd 262, ao abrir um home ela o
-# esticou até quase todo o espaço livre do disco, e o nix-daemon, sem espaço
-# no /nix, falhou. O homed-create aplica tamanho e redistribuição desligada
-# também às contas que já existem.
+# Espaço em disco: todas as contas têm a mesma cota, calculada no host:
+# o tamanho do sistema de arquivos do /home, menos a reserva do sistema
+# (my.homedReservePercent; /nix, /persist e containers moram no mesmo btrfs),
+# dividido pelo número de contas. É sobre o tamanho total, não o livre: o
+# livre muda com quem está na sessão, porque o homed encolhe a imagem ao mínimo
+# no logout e a devolve no login (auto-resize-mode shrink-and-grow, padrão com
+# btrfs). A soma das cotas mais a reserva dá o disco, então todos cabem abertos
+# ao mesmo tempo. O homed-create cria a conta com a cota; se ela mudar (disco,
+# reserva ou número de contas), o serviço homed-session-<usuário> a reaplica no
+# login, com o home aberto, quando o homed não precisa da senha. Quem já usa
+# mais que a cota nova fica como está até liberar espaço. A redistribuição
+# automática do homed (--rebalance-weight) fica desligada: no systemd 262, ao
+# abrir um home ela o esticou até quase todo o espaço livre do disco, e o
+# nix-daemon, sem espaço no /nix, falhou.
+#
+# Migração de uma conta local: o homed não cria a conta enquanto existir
+# /home/<usuário>. O homed-create move o home antigo para
+# /home/.antes-do-homed/<usuário> (só do root), cria a conta e copia o conteúdo
+# para o home novo, se couber na cota. O antigo nunca é apagado: fica para
+# conferir e remover à mão. Os containers rootless não vão junto: os arquivos
+# deles pertencem a subuids que o home do homed não mapeia. Pelo mesmo motivo,
+# os subuids destas contas vêm da faixa de containers do systemd (524288 em
+# diante), a única que o home do homed aceita.
+#
+# Coleta de lixo do Nix: com o home trancado, as raízes que apontam para dentro
+# dele somem, e o nix-gc apagaria a geração do home-manager em uso. O
+# homed-session-<usuário> a segura em /nix/var/nix/gcroots/homed.
 #
 # A digital não destranca o home (o leitor só confirma, não fornece segredo):
 # para estas contas, a tela de bloqueio da Noctalia fica sem a digital
-# (home/desktop/noctalia.nix) e usa só o "noctalia-lock", onde o
-# pam_systemd_home confere o segredo. No sudo, run0 e polkit a digital
+# (home/desktop/noctalia.nix) e usa a senha ou o PIN da chave FIDO2, que
+# o pam_systemd_home confere (security/pam-policy.nix). No sudo, run0 e polkit a digital
 # continua, porque ali o home já está aberto.
 {
   config,
@@ -75,6 +94,54 @@ in
     let
       cfg = config.my.homedUsers;
       seedDir = config.my.homedSeedDir;
+      oldHomes = "/home/.antes-do-homed";
+
+      # A cota de cada conta, em bytes (múltiplo de 1 MiB).
+      homedQuota = pkgs.writeShellApplication {
+        name = "homed-quota";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        text = ''
+          total=$(df -B1 --output=size /home | tail -n 1)
+          accounts=$(jq length /etc/homed-users.json)
+          mib=$((1024 * 1024))
+          echo $((total * (100 - ${toString config.my.homedReservePercent}) / 100 / accounts / mib * mib))
+        '';
+      };
+
+      # Com o home aberto: a cota atual e a raiz do nix-gc.
+      homedSession = pkgs.writeShellApplication {
+        name = "homed-session";
+        runtimeInputs = [
+          config.systemd.package
+          homedQuota
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        text = ''
+          user=$1 action=$2
+          roots=/nix/var/nix/gcroots/homed
+          generation=$(readlink -f "/home/$user/.local/state/nix/profiles/home-manager" || true)
+          if [[ $generation == /nix/store/* && -e $generation ]]; then
+            mkdir -p "$roots"
+            ln -sfnT "$generation" "$roots/$user"
+          fi
+          [[ $action == start ]] || exit 0
+
+          want=$(homed-quota)
+          have=$(homectl inspect --json=short "$user" |
+            jq -r '[.perMachine[]?.diskSize | select(. != null)] | last // 0')
+          # Diferenças de até 1% (arredondamento do homed) não contam.
+          (((have > want ? have - want : want - have) * 100 > want)) || exit 0
+          echo "Cota de $user: $(numfmt --to=iec "$have") → $(numfmt --to=iec "$want")."
+          # Com o home aberto, a chave está no keyring do homed e nenhuma senha
+          # é pedida. Encolher abaixo do que está em uso falha sem mexer em nada.
+          homectl --no-ask-password resize "$user" "$want" ||
+            echo "Não foi possível aplicar a cota agora; nova tentativa no próximo login." >&2
+        '';
+      };
       provisionalPassword = config.my.homedProvisionalPassword;
 
       # Roda como root, com o home aberto pelo homed-create.
@@ -82,12 +149,46 @@ in
         name = "homed-populate";
         runtimeInputs = [
           pkgs.coreutils
+          pkgs.findutils
+          pkgs.rsync
           pkgs.util-linux
         ];
         text = ''
           user=$1 uid=$2 gid=$3 activation=$4
           home=/home/$user
           seed=${seedDir}/$user
+          old=${oldHomes}/$user
+
+          # Uma vez só: a marca evita que rodar o homed-create de novo traga de
+          # volta o que o usuário já apagou.
+          if [[ -d $old && ! -e $old.copiado ]]; then
+            containers=.local/share/containers
+            note=$home/HOME-ANTERIOR.txt
+            need=$(du -sB1 --exclude="$old/$containers" "$old" | cut -f1)
+            free=$(df -B1 --output=avail "$home" | tail -n 1)
+            if ((need > free * 95 / 100)); then
+              echo "O home anterior de $user ($(numfmt --to=iec "$need")) não cabe na cota: fica em $old."
+              printf '%s\n' \
+                "O home anterior desta conta não coube na cota nova e não foi copiado." \
+                "Ele está em $old, só acessível pelo root." >"$note"
+            else
+              echo "Copiando o home anterior de $user ($(numfmt --to=iec "$need"))..."
+              if rsync -aHAX --numeric-ids --info=progress2 \
+                --usermap="$(stat -c %u "$old"):$uid" --groupmap="$(stat -c %g "$old"):$gid" \
+                --exclude="/$containers" "$old/" "$home/"; then
+                touch "$old.copiado"
+                echo "Copiado. O original continua em $old; confira e apague-o depois."
+              else
+                echo "Parte do home anterior de $user não foi copiada; o original está em $old."
+                printf '%s\n' \
+                  "Parte do home anterior desta conta não foi copiada." \
+                  "O original está em $old, só acessível pelo root." >"$note"
+              fi
+            fi
+            if [[ -e $note ]]; then
+              chown "$uid:$gid" "$note"
+            fi
+          fi
 
           if [[ -d $seed ]]; then
             echo "Movendo para $home o que o instalador deixou em $seed..."
@@ -118,9 +219,11 @@ in
         name = "homed-create";
         runtimeInputs = [
           config.systemd.package
+          homedQuota
           pkgs.jq
           pkgs.coreutils
           pkgs.gnugrep
+          pkgs.util-linux
         ];
         text = ''
           if [[ $# -lt 1 || $1 == -h || $1 == --help ]]; then
@@ -141,7 +244,8 @@ in
           ask() { local p; printf '%s' "$1" >/dev/tty; read -rs p </dev/tty; echo >/dev/tty; printf '%s' "$p"; }
 
           provisional=$(jq -r '.provisional' <<<"$entry")
-          size=$(field diskSize)
+          size=$(homed-quota)
+          old=${oldHomes}/$user
 
           if homectl inspect "$user" >/dev/null 2>&1; then
             echo "A conta $user já existe no homed: só a preparação do home."
@@ -161,22 +265,43 @@ in
             fi
             export NEWPASSWORD
             export PASSWORD=''${PASSWORD:-$NEWPASSWORD}
-            echo "Criando a conta $user..."
+            # O homed recusa a conta se o diretório existe, mesmo vazio.
+            moved=false
+            if [[ -d /home/$user ]] && ! mountpoint -q "/home/$user" && ! rmdir "/home/$user" 2>/dev/null; then
+              [[ ! -e $old ]] || { echo "Existem /home/$user e $old; deixe só um deles." >&2; exit 1; }
+              install -d -m 700 ${oldHomes}
+              mv "/home/$user" "$old"
+              moved=true
+            fi
+            # Com o disco quase cheio (o home anterior ainda ocupa espaço), a
+            # imagem nasce menor; o homed-session a leva à cota depois.
+            free=$(df -B1 --output=avail /home | tail -n 1)
+            if ((size > free * 85 / 100)); then
+              size=$((free * 85 / 100))
+            fi
+            echo "Criando a conta $user ($(numfmt --to=iec "$size"))..."
             mapfile -t extra < <(jq -r '.createArgs[]' <<<"$entry")
             # A provisória pode ser curta e repetida entre as contas.
             $provisional && extra=(--enforce-password-policy=no "''${extra[@]}")
-            homectl create "$user" \
+            if ! homectl create "$user" \
               --uid="$uid" \
               --real-name="$(field realName)" \
               --member-of="$(jq -r '.groups | join(",")' <<<"$entry")" \
               --shell="$(field shell)" \
               --disk-size="$size" \
               --rebalance-weight=off \
-              "''${extra[@]}" "$@"
+              "''${extra[@]}" "$@"; then
+              # Sem a conta, o home volta ao lugar: uma geração anterior do
+              # sistema ainda abre a conta local.
+              if $moved; then
+                mv "$old" "/home/$user"
+              fi
+              exit 1
+            fi
             created=true
           fi
 
-          # Tamanho fixo e sem redistribuição, também nas contas que já
+          # A cota e a redistribuição desligada, também nas contas que já
           # existem. O homectl grava os dois na seção perMachine do registro
           # (peso 0 ou ausente: desligada); o tamanho só muda se diferir em
           # mais de 1%.
@@ -189,10 +314,9 @@ in
             echo "Desligando a redistribuição automática do disco de $user."
             homectl update "$user" --rebalance-weight=off
           fi
-          want=$(numfmt --from=iec "$size")
           have=$(perMachine diskSize)
-          if [[ -z $have ]] || (( (have > want ? have - want : want - have) * 100 > want )); then
-            echo "Tamanho do home de $user: $size."
+          if ! $created && { [[ -z $have ]] || (( (have > size ? have - size : size - have) * 100 > size )); }; then
+            echo "Cota do home de $user: $(numfmt --to=iec "$size")."
             homectl resize "$user" "$size"
           fi
 
@@ -291,11 +415,6 @@ in
                     pelo `just home switch`.
                   '';
                 };
-                diskSize = lib.mkOption {
-                  type = lib.types.str;
-                  default = "40G";
-                  description = "Tamanho fixo do home LUKS enquanto aberto (homectl --disk-size).";
-                };
                 createArgs = lib.mkOption {
                   type = lib.types.listOf lib.types.str;
                   default = [ ];
@@ -312,12 +431,22 @@ in
           default = lib.mapAttrs (name: u: {
             inherit (u) uid;
             provisional = !u.sudo;
-            inherit (u) diskSize;
             groups = config.my.accountGroups.${name};
             realName = inputs.nix-secrets.${name}.fullName or name;
             homeManager = config.my.homeConfigurations.${name}.activationPackage or null;
           }) homedUsers;
           defaultText = lib.literalMD "as contas de my.users com homed = true";
+        };
+
+        homedReservePercent = lib.mkOption {
+          type = lib.types.ints.between 5 90;
+          default = 30;
+          example = 40;
+          description = ''
+            Parte do disco do /home, em %, que fica para o sistema (/nix,
+            /persist, containers, Flatpaks). O resto é dividido em cotas iguais
+            entre as contas do homed.
+          '';
         };
 
         homedProvisionalPassword = lib.mkOption {
@@ -367,7 +496,37 @@ in
         environment.systemPackages = [
           homedCreate
           homedFirstboot
+          homedQuota
         ];
+
+        system = {
+          # /etc/subuid e /etc/subgid: o NixOS só os escreve para users.users.
+          activationScripts.homedSubids = {
+            deps = [ "users" ];
+            text = lib.concatStrings (
+              lib.mapAttrsToList (name: u: ''
+                for file in /etc/subuid /etc/subgid; do
+                  if ! grep -qs '^${name}:' "$file"; then
+                    echo '${name}:${toString (524288 + (u.uid - 1000) * 65536)}:65536' >> "$file"
+                  fi
+                done
+              '') cfg
+            );
+          };
+
+          # Tirar uma conta local de users.users a apaga na hora, com a sessão
+          # aberta e antes de o homed ter a dela.
+          preSwitchChecks.homedMigration = ''
+            if [[ ''${2:-} == switch || ''${2:-} == test ]]; then
+              for user in ${lib.escapeShellArgs (lib.attrNames cfg)}; do
+                if grep -qs "^$user:" /etc/passwd; then
+                  echo "A conta $user ainda é local e passa ao systemd-homed: aplique com 'just boot' e reinicie."
+                  exit 1
+                fi
+              done
+            fi
+          '';
+        };
 
         systemd = {
           # Contas provisional: ativa no login a geração do home-manager do
@@ -399,37 +558,58 @@ in
 
           tmpfiles.rules = [ "d ${seedDir} 0700 root root - -" ];
 
-          # Antes do greeter e do getty do tty1, que ele usa; sai na hora quando
-          # todas as contas existem.
-          services.homed-firstboot = {
-            description = "Criação das contas do systemd-homed que ainda não existem";
-            wantedBy = [ "multi-user.target" ];
-            # Só no boot: num switch, tomaria o tty1 com a sessão gráfica aberta.
-            # Para criar as contas novas sem reiniciar: `run0 homed-firstboot`.
-            restartIfChanged = false;
-            requires = [ "systemd-homed.service" ];
-            after = [
-              "systemd-homed.service"
-              "systemd-user-sessions.service"
-              "plymouth-quit-wait.service"
-            ];
-            before = [
-              "display-manager.service"
-              "getty@tty1.service"
-            ];
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-              ExecStartPre = lib.optional config.boot.plymouth.enable "-${config.boot.plymouth.package}/bin/plymouth quit";
-              ExecStart = lib.getExe homedFirstboot;
-              StandardInput = "tty";
-              StandardOutput = "tty";
-              StandardError = "tty";
-              TTYPath = "/dev/tty1";
-              TTYReset = true;
-              TTYVHangup = true;
+          # Sobe com o gerenciador do usuário e para antes dele, com o home
+          # aberto nos dois casos; num switch, reaplica a cota se ela mudou.
+          services =
+            lib.mapAttrs' (
+              name: u:
+              lib.nameValuePair "homed-session-${name}" {
+                description = "Cota do home e raiz do nix-gc de ${name}";
+                wantedBy = [ "user@${toString u.uid}.service" ];
+                partOf = [ "user@${toString u.uid}.service" ];
+                after = [ "user@${toString u.uid}.service" ];
+                restartTriggers = [ config.environment.etc."homed-users.json".source ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                  ExecStart = "${lib.getExe homedSession} ${name} start";
+                  ExecStop = "${lib.getExe homedSession} ${name} stop";
+                };
+              }
+            ) cfg
+            // {
+              # Antes do greeter e do getty do tty1, que ele usa; sai na hora quando
+              # todas as contas existem.
+              homed-firstboot = {
+                description = "Criação das contas do systemd-homed que ainda não existem";
+                wantedBy = [ "multi-user.target" ];
+                # Só no boot: num switch, tomaria o tty1 com a sessão gráfica aberta.
+                # Para criar as contas novas sem reiniciar: `run0 homed-firstboot`.
+                restartIfChanged = false;
+                requires = [ "systemd-homed.service" ];
+                after = [
+                  "systemd-homed.service"
+                  "systemd-user-sessions.service"
+                  "plymouth-quit-wait.service"
+                ];
+                before = [
+                  "display-manager.service"
+                  "getty@tty1.service"
+                ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                  ExecStartPre = lib.optional config.boot.plymouth.enable "-${config.boot.plymouth.package}/bin/plymouth quit";
+                  ExecStart = lib.getExe homedFirstboot;
+                  StandardInput = "tty";
+                  StandardOutput = "tty";
+                  StandardError = "tty";
+                  TTYPath = "/dev/tty1";
+                  TTYReset = true;
+                  TTYVHangup = true;
+                };
+              };
             };
-          };
         };
 
         # Os grupos suplementares precisam existir em /etc/group: o homed

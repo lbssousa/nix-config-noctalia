@@ -40,7 +40,7 @@ in
       description = "Usuários criados em todos os hosts, com home-manager.";
       default = { };
       type = types.attrsOf (
-        types.submodule {
+        types.submodule (user: {
           options = {
             uid = mkOption {
               type = types.int;
@@ -53,7 +53,8 @@ in
             };
             standaloneHome = mkOption {
               type = types.bool;
-              default = false;
+              default = user.config.homed;
+              defaultText = lib.literalMD "o valor de `homed`";
               description = ''
                 home-manager standalone (homeConfigurations."<usuário>@<host>"),
                 ativado pelo próprio usuário com `just home switch`, em vez de
@@ -62,22 +63,13 @@ in
             };
             homed = mkOption {
               type = types.bool;
-              default = false;
+              default = true;
               description = ''
                 Conta do systemd-homed (security/homed.nix): o home é uma
                 imagem LUKS própria, destrancada pela senha ou pela chave FIDO2
-                no login. Fica fora de users.users (o registro da conta mora no
-                próprio home) e exige standaloneHome.
-              '';
-            };
-            diskSize = mkOption {
-              type = types.str;
-              default = "40G";
-              description = ''
-                Tamanho fixo do home LUKS da conta homed enquanto aberto
-                (homectl --disk-size, sufixos K/M/G/T de base 1024). Fechado,
-                o home encolhe ao mínimo (auto-resize-mode shrink-and-grow):
-                só ocupam o tamanho cheio os homes abertos ao mesmo tempo.
+                no login, com a mesma cota de disco das demais. Fica fora de
+                users.users (o registro da conta mora no próprio home) e exige
+                standaloneHome.
               '';
             };
             home = mkOption {
@@ -86,7 +78,7 @@ in
               description = "Overrides home-manager declarativos deste usuário.";
             };
           };
-        }
+        })
       );
     };
   };
