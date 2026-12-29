@@ -1,11 +1,12 @@
 # Aplicativos gráficos e TUIs padrão — levantados a partir do sistema Omarchy
 # do usuário.
 #
-# Papers, OnlyOffice, Xournal++, Zoom, LocalSend, OBS, Kdenlive, Pinta e
+# Papers, Xournal++, Zoom, LocalSend, OBS, Kdenlive, Pinta e
 # Inkscape vêm do Flathub (flatpak.nix), assim como os navegadores
 # (firefox.nix e brave.nix) e o Bitwarden (bitwarden.nix). Os dados que já
 # estavam nos apps do nixpkgs vão para ~/.var/app uma vez
-# (home/desktop/nix-to-flatpak.nix). Ficam no nixpkgs:
+# (home/desktop/nix-to-flatpak.nix). O WordCraft, o GridCraft e o
+# DeckCraft vêm do FlatPark. Ficam no nixpkgs:
 #  - os que não estão no Flathub (ghostty, kitty, foot, discos, imv);
 #  - os editores, com as toolchains do host, e o zathura, que o vimtex do
 #    nixvim usa com SyncTeX;
@@ -26,8 +27,19 @@
       services.flatpak.packages = [
         # PDF, escritório e notas
         "org.gnome.Papers"
-        "org.onlyoffice.desktopeditors"
         "com.github.xournalpp.xournalpp"
+        {
+          appId = "ai.storyteller.wordcraft"; # WordCraft: documentos
+          origin = "flatpark";
+        }
+        {
+          appId = "ai.storyteller.gridcraft"; # GridCraft: planilhas
+          origin = "flatpark";
+        }
+        {
+          appId = "ai.storyteller.deckcraft"; # DeckCraft: apresentações
+          origin = "flatpark";
+        }
 
         # Rede
         "org.localsend.localsend_app"

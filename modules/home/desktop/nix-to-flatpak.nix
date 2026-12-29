@@ -11,8 +11,8 @@
 # Bitwarden, as preferências dele (home/security/bitwarden.nix). Com o app
 # aberto, a cópia dos dados dele fica para a ativação seguinte.
 #
-# O Papers não tem o que migrar. O perfil do Google Chrome, que saiu, continua
-# em ~/.config/google-chrome.
+# O Papers não tem o que migrar. Os dados dos apps que saíram continuam no
+# lugar: ~/.config/google-chrome e ~/.config/onlyoffice.
 {
   flake.modules.homeManager.nix-to-flatpak =
     {
@@ -87,11 +87,6 @@
           app = "us.zoom.Zoom";
           from = ".config/zoomus.conf";
           to = "config/zoomus.conf";
-        };
-        onlyoffice = {
-          app = "org.onlyoffice.desktopeditors";
-          from = ".config/onlyoffice";
-          to = "config/onlyoffice";
         };
         pinta = {
           app = "com.github.PintaProject.Pinta";

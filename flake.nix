@@ -56,7 +56,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Flatpaks declarativos (o Bazaar e o remoto do Flathub): desktop/flatpak.nix.
+    # Flatpaks declarativos (o Bazaar e os remotos Flathub e FlatPark): desktop/flatpak.nix.
     nix-flatpak.url = "github:gmodena/nix-flatpak/v0.8.0";
 
     # Superwhisper (superwhisper.com): ditado por voz, empacotado pelo próprio

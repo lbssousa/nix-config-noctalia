@@ -1,7 +1,7 @@
-# Flatpak (Flathub), com o Bazaar pré-instalado, para os aplicativos que cada
+# Flatpak (Flathub e FlatPark), com o Bazaar pré-instalado, para os aplicativos que cada
 # um queira instalar por fora. Os que o sistema já traz são declarados em cada
 # feature (apps.nix, firefox.nix, brave.nix e bitwarden.nix).
-# Declarado com o nix-flatpak, que acrescenta o remoto do Flathub e instala, no
+# Declarado com o nix-flatpak, que acrescenta os remotos e instala, no
 # primeiro boot ou switch com rede, o que está em services.flatpak.packages.
 #
 # /var/lib/flatpak é o subvolume @flatpak (hosts/_disko-btrfs.nix), porque o
@@ -17,6 +17,18 @@
 
     services.flatpak = {
       enable = true;
+      # Declarar remotes substitui o padrão do módulo, por isso o Flathub consta
+      # aqui. Os pacotes sem `origin` continuam vindo dele (defaultOrigin).
+      remotes = [
+        {
+          name = "flathub";
+          location = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+        }
+        {
+          name = "flatpark"; # https://flatpark.org
+          location = "https://dl.flatpark.org/flatpark.flatpakrepo";
+        }
+      ];
       packages = [
         "io.github.kolunmi.Bazaar" # loja do Flathub
         # Tema GTK3 nos Flatpaks (par do pkgs.adw-gtk3 do sistema): lê as

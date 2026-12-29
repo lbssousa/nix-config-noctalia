@@ -172,7 +172,7 @@ sudo bash scripts/install.sh --host bigodon --disk /dev/nvme0n1 \
   pelo cofre. Na instalação pelo `nix-keys`, clone-o e desbloqueie-o em
   `~/Projetos/lbssousa/nix-keys` e rode `just switch`: a ativação copia a
   chave.
-- Os Flatpaks (navegadores, Bitwarden, OnlyOffice e outros) são instalados no
+- Os Flatpaks (navegadores, Bitwarden, Papers e outros) são instalados no
   primeiro boot com rede; até lá, os atalhos deles não abrem nada. Acompanhe
   com `journalctl -fu flatpak-managed-install`. Depois, entre na conta do
   Bitwarden, que passa a subir na bandeja com a sessão.
@@ -189,7 +189,7 @@ Antes do switch:
 Na primeira ativação, o home-manager copia uma vez os dados dos apps para
 `~/.var/app/<id>` (`modules/home/desktop/nix-to-flatpak.nix`): os perfis do
 Firefox e do Brave Origin, Bitwarden, OBS, Inkscape, Kdenlive, Xournal++, Zoom,
-OnlyOffice, Pinta e LocalSend. O que já existia no destino fica ao lado, com o
+Pinta e LocalSend. O que já existia no destino fica ao lado, com o
 sufixo `.antes-do-flatpak`. Um app aberto fica para a ativação seguinte. Os
 originais não são apagados. O perfil do Google Chrome, que saiu, continua em
 `~/.config/google-chrome`.

@@ -152,10 +152,10 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
   (`github:noctalia-dev/luciole`), compilado no [cache binário](#cache-binário),
   e segue as cores da Noctalia pelo template que vem no pacote.
 - **Apps de usuário** (`modules/nixos/desktop/apps.nix`):
-  - **Flatpak:** Papers, OnlyOffice, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta e Inkscape.
+  - **Flatpak:** Papers, Xournal++, LocalSend, Zoom, OBS, Kdenlive, Pinta e Inkscape; do FlatPark, WordCraft, GridCraft e DeckCraft.
   - **nixpkgs:** mpv (decodificação por hardware), FontForge, terminais, editores e TUIs. Arquivos MIDI abrem no Audacious, pelo FluidSynth com a SoundFont FluidR3 (`home/desktop/midi.nix`).
   - **Migração:** os dados dos apps que eram do nixpkgs (inclusive os perfis do Firefox e do Brave) são copiados uma vez para `~/.var/app/<id>`, na ativação (`home/desktop/nix-to-flatpak.nix`); os originais ficam, para apagar à mão.
-- **Flatpak** (Flathub), com o **Bazaar** pré-instalado: declarado com o
+- **Flatpak** (Flathub e [FlatPark](https://flatpark.org)), com o **Bazaar** pré-instalado: declarado com o
   [nix-flatpak](https://github.com/gmodena/nix-flatpak)
   (`modules/nixos/desktop/flatpak.nix`), com atualização diária. O que for
   instalado à mão fica. Os Flatpaks do sistema ficam em `/var/lib/flatpak`, no

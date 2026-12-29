@@ -355,7 +355,9 @@
               config.my.browserApp.appId
               "com.mitchellh.ghostty"
               config.my.fileManagerApp.appId
-              "org.onlyoffice.desktopeditors"
+              "ai.storyteller.wordcraft"
+              "ai.storyteller.gridcraft"
+              "ai.storyteller.deckcraft"
             ];
           };
 
