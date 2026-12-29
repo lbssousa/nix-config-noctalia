@@ -120,11 +120,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798514847,
-        "narHash": "sha256-3JEi7V0iguDOFAt252uRymEme2RdtOt9zOkLywt3ktw=",
+        "lastModified": 1798560109,
+        "narHash": "sha256-ne9AGKDSeXO0wPx9gVxiqzxYqrwkGW2SnZK8N5KFZOU=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "eb92f53d53ba13dfb5066c8441e845a808005fd5",
+        "rev": "0b8ed64e63c69c08426845e583ea89c4f117bb5f",
         "type": "github"
       },
       "original": {
@@ -330,14 +330,34 @@
         "type": "github"
       }
     },
+    "noctalia-parental-controls": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798565585,
+        "narHash": "sha256-RPx/fGIcIjUSkzcNhlkCIV4mMZDj52JyVRmT6yGcrMo=",
+        "owner": "lbssousa",
+        "repo": "noctalia-parental-controls",
+        "rev": "9c65d6d33b3c11b2f417cc20db3ddb97186ced6f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "lbssousa",
+        "repo": "noctalia-parental-controls",
+        "type": "github"
+      }
+    },
     "noctalia-plugins-community": {
       "flake": false,
       "locked": {
-        "lastModified": 1798549335,
-        "narHash": "sha256-ZrL5txRqmRhfqzUfF5RseZBXn+NbXHUJjglTPkYTYZQ=",
+        "lastModified": 1798554009,
+        "narHash": "sha256-BmUQLGVoIurXBP1h7UniqNSG6JrzRGo57PZtZIXHOv0=",
         "owner": "noctalia-dev",
         "repo": "community-plugins",
-        "rev": "14c793edc5daa8e5ead108fb189c518d895cc3b6",
+        "rev": "06ebbe68369ce88490d7ad34713c5fec4def555f",
         "type": "github"
       },
       "original": {
@@ -431,6 +451,7 @@
         ],
         "nixvim": "nixvim",
         "noctalia-nix": "noctalia-nix",
+        "noctalia-parental-controls": "noctalia-parental-controls",
         "noctalia-plugins-community": "noctalia-plugins-community",
         "noctalia-plugins-official": "noctalia-plugins-official",
         "noctalia-secret-prompts": [
