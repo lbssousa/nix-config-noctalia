@@ -519,7 +519,7 @@ in
           preSwitchChecks.homedMigration = ''
             if [[ ''${2:-} == switch || ''${2:-} == test ]]; then
               for user in ${lib.escapeShellArgs (lib.attrNames cfg)}; do
-                if grep -qs "^$user:" /etc/passwd; then
+                if ${pkgs.gnugrep}/bin/grep -qs "^$user:" /etc/passwd; then
                   echo "A conta $user ainda é local e passa ao systemd-homed: aplique com 'just boot' e reinicie."
                   exit 1
                 fi
