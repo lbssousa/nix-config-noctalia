@@ -1,8 +1,13 @@
 # Sessão gráfica: compositor Umbriel + shell Noctalia + Noctalia Greeter.
+{ inputs, ... }:
 {
   flake.modules.nixos.session =
     { pkgs, ... }:
     {
+      imports = [ inputs.noctalia-parental-controls.nixosModules.default ];
+
+      # Instala a extensão. O serviço e as políticas dependem de adesão explícita.
+      services.noctalia-parental-controls.enable = true;
       programs.umbriel.enable = true;
 
       # A shell em si é iniciada pelo home-manager (programs.noctalia.systemd);

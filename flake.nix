@@ -76,6 +76,10 @@
       url = "github:noctalia-dev/community-plugins";
       flake = false;
     };
+    noctalia-parental-controls = {
+      url = "github:lbssousa/noctalia-parental-controls";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Plugin próprio: a mesma revisão cujo auxiliar o noctalia-nix compila.
     noctalia-secret-prompts.follows = "noctalia-nix/noctalia-secret-prompts";
 

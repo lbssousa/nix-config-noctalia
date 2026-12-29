@@ -5,7 +5,10 @@
 #   ~/.config/noctalia/config.toml    — gerado aqui (somente leitura);
 #   ~/.config/noctalia/*.toml         — arquivos do usuário, ex. local.toml;
 #   ~/.local/state/noctalia/settings.toml — mudanças feitas pela GUI (vencem).
-{ inputs, ... }:
+{ inputs, config, ... }:
+let
+  users = config.my.users;
+in
 {
   flake.modules.homeManager.noctalia =
     {
@@ -17,6 +20,11 @@
     }:
     let
       cursor = osConfig.my.cursor;
+      parental = inputs.noctalia-parental-controls.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      uid = users.${config.home.username}.uid or null;
+      hasSchedule =
+        uid != null
+        && (osConfig.services.noctalia-parental-controls.policies.${toString uid}.supervised or false);
 
       # Tema de cursor do modo atual (nixos/desktop/cursor.nix): o diurno no
       # modo claro e o noturno no escuro, nas três fontes que os programas
@@ -276,6 +284,7 @@
                 "usage"
                 "spacer-headroom-right"
               ]
+              ++ lib.optional hasSchedule "lbssousa/parental-controls:status"
               # Rádio (desktop/world-radio.nix): abre o painel das estações.
               ++ lib.optional config.my.worldRadio.enable "nilsonlinux/world-radio:radio"
               ++ [
@@ -366,6 +375,12 @@
             auto_update = "none";
             source = [
               {
+                name = "nix-parental-controls";
+                kind = "path";
+                location = "${parental}/share/noctalia/plugins";
+                enabled = true;
+              }
+              {
                 name = "nix-official";
                 kind = "path";
                 location = "${inputs.noctalia-plugins-official}";
@@ -404,6 +419,7 @@
                 "notfinaldev/agentik"
                 "miguelfm/ai-triage"
               ]
+              ++ lib.optional hasSchedule "lbssousa/parental-controls"
               # Rádios do mundo todo, por usuário (desktop/world-radio.nix).
               ++ lib.optional config.my.worldRadio.enable "nilsonlinux/world-radio"
             );
