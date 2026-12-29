@@ -20,6 +20,24 @@
         "application/x-xzpdf"
         "application/x-ext-pdf"
       ];
+      # Os tipos que o Noctalia Annotator declara (MimeType= do .desktop). Os
+      # demais (TIFF, AVIF, HEIC...) seguem com outro app que os declare.
+      imageTypes = [
+        "image/bmp"
+        "image/gif"
+        "image/jpeg"
+        "image/jxl"
+        "image/png"
+        "image/qoi"
+        "image/svg+xml"
+        "image/vnd.microsoft.icon"
+        "image/vnd.wap.wbmp"
+        "image/webp"
+        "image/x-portable-anymap"
+        "image/x-portable-graymap"
+        "image/x-portable-pixmap"
+        "image/x-tga"
+      ];
       fileManagers = {
         luciole = {
           appId = "dev.noctalia.luciole";
@@ -52,6 +70,7 @@
         "inode/directory" = "${config.my.fileManagerApp.appId}.desktop";
       }
       // lib.genAttrs pdfTypes (_: config.my.pdfViewer)
+      // lib.genAttrs imageTypes (_: config.my.imageViewer)
       // lib.genAttrs browserTypes (_: config.my.browserApp.desktop);
 
       mimeappsDir = pkgs.writeTextDir "etc/xdg/mimeapps.list" (
@@ -66,6 +85,11 @@
           type = lib.types.str;
           default = "org.gnome.Papers.desktop";
           description = "Entrada .desktop padrão para PDFs.";
+        };
+        imageViewer = lib.mkOption {
+          type = lib.types.str;
+          default = "dev.noctalia.Noctalia.Annotator.desktop";
+          description = "Entrada .desktop padrão para imagens.";
         };
         fileManager = lib.mkOption {
           type = lib.types.enum (lib.attrNames fileManagers);
