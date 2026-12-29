@@ -471,6 +471,12 @@ in
       };
 
       config = lib.mkIf (cfg != { }) {
+        # Os usuários nixbld* têm UIDs altos por padrão e o userdbd os
+        # classifica como "regulares". Este host não usa o fluxo de primeiro
+        # boot do systemd-homed (usa homed-firstboot/homed-create), então o
+        # aviso é inócuo.
+        services.userdbd.silenceHighSystemUsers = true;
+
         services.homed = {
           enable = true;
           # Contas criadas pelo homed-firstboot/homed-create, com os dados do
