@@ -137,9 +137,20 @@ in
         systemd.enable = true;
 
         settings = {
-          # "Escala da Interface": toda a shell (painéis, launcher, central de
-          # controle, notificações).
-          accessibility.ui_scale = lib.mkDefault 1.15;
+          # "Escala da Interface" e "Escala da Fonte" (Aparência ›
+          # Acessibilidade): escala de toda a shell (painéis, launcher, central
+          # de controle, notificações) e do texto em todos os usuários. A
+          # escala da interface fica em 1.0 (o padrão da Noctalia), e a do texto
+          # em 1.2, sem alterar ícones nem espaçamento.
+          accessibility = {
+            ui_scale = lib.mkDefault 1.0;
+            font_scale = lib.mkDefault 1.2;
+          };
+
+          # Widgets da tela de bloqueio (Configurações › Tela de Bloqueio):
+          # desligados. O layout da caixa de login continua sendo gerado pela
+          # interface por monitor (estado de execução em settings.toml).
+          lockscreen_widgets.enabled = lib.mkDefault false;
 
           # Luz noturna com ativação automática baseada em geolocalização.
           nightlight = {
@@ -255,11 +266,14 @@ in
           bar.default = {
             background_opacity = lib.mkDefault 1.0;
             # Flutuante, em formato de pílula: 6 px abaixo da borda superior,
-            # 12 px de cada lateral e raio 50 (maior que meia altura da barra,
-            # o que deixa as pontas totalmente arredondadas).
+            # 5% de cada lateral (calculado por monitor) e raio 50 (maior que
+            # meia altura da barra, o que deixa as pontas totalmente
+            # arredondadas). Escala do conteúdo e margem nas pontas conforme a
+            # barra atual configurada pela interface, para todos os usuários.
             margin_edge = lib.mkDefault 6;
-            margin_ends = lib.mkDefault 12;
+            margin_ends = lib.mkDefault "5%";
             radius = lib.mkDefault 50;
+            scale = lib.mkDefault 1.1;
             start = lib.mkDefault [
               "noctalia/umbriel-companion:bar"
               "workspaces"
