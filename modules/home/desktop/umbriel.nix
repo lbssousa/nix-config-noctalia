@@ -257,6 +257,9 @@
           "Mod+Shift+Tab" = "workspace-previous";
           "Mod+Alt+Down" = "workspace-next";
           "Mod+Alt+Up" = "workspace-previous";
+          # Move a janela em foco para o próximo/anterior workspace.
+          "Mod+Shift+Alt+Down" = once "window-move-to-workspace-next";
+          "Mod+Shift+Alt+Up" = once "window-move-to-workspace-previous";
           "Mod+Ctrl+Tab" = "workspace-focus-last";
           "Mod+S" = "scratchpad-toggle scratchpad";
           "Mod+Alt+S" = once "window-move-to-scratchpad scratchpad";

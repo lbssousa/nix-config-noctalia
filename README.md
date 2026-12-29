@@ -200,6 +200,7 @@ Exemplos: o leitor de PDF é Papers para todos e Zathura para o `abutre`.
 | `Super+S` | scratchpad | `Super+'` | console Quake (shell que desce do topo) |
 | `Super+,` | agir na última notificação | `Super+Ctrl+Alt+,` | não perturbe |
 | `Super+Shift+Ctrl+setas` | janela para outro monitor | `Alt+Space` | ditado (Superwhisper; ou segurar o `Ctrl` direito) |
+| `Super+Shift+Alt+↓/↑` | janela para o próximo/anterior workspace | | |
 | `Super+1…9` | área de trabalho | `Super+Shift+Y/P/S` | YouTube/Photos/Maps |
 | `Super+Shift+Alt+G` | WhatsApp | `Super+Ctrl+W` | papéis de parede |
 | `Super+Ctrl+K` | Configurações › Segurança (digitais, YubiKey, SSH) | | |
