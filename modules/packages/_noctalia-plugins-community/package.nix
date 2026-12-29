@@ -1,0 +1,110 @@
+# Plugins comunitários da Noctalia com patch local no Headroom para o
+# Antigravity CLI >= 1.6:
+#   - o login unificado grava a sessão no chaveiro com service=gemini e
+#     username=antigravity-unified (o Headroom original só procura
+#     username=antigravity e o arquivo legado antigravity-oauth-token);
+#   - contas encaminhadas ao backend AICode recebem de retrieveUserQuotaSummary
+#     32 buckets por modelo sem window/resetTime (e com remainingFraction = 1),
+#     que o parser original descartaria ("no usable quota buckets").
+# O adaptador local lê cotas primeiro com `agy usage --json` (sem gastar tokens)
+# e cai para o HTTP original com os dois usernames do chaveiro como fallback.
+#
+# A build roda os testes Luau do próprio Headroom (24 originais + 5 deste patch).
+# Se o init.luau upstream mudar de hash, a build falha pedindo revisão do patch
+# (ou remoção, se o upstream já tiver incorporado a correção). Os demais plugins
+# comunitários vêm intactos da mesma fonte.
+{
+  runCommand,
+  python3,
+  luau,
+  src,
+}:
+runCommand "noctalia-plugins-community-headroom-antigravity"
+  {
+    nativeBuildInputs = [
+      python3
+      luau
+    ];
+    passthru = { inherit src; };
+    meta.description = "Plugins comunitários da Noctalia (Headroom com patch para Antigravity 1.6)";
+  }
+  ''
+    set -euo pipefail
+
+    expected=b79b9820fd66d7a93e1e1441ba9222cd54196daf745d2cf8bbe59aabfe36ad78
+    actual=$(sha256sum ${src}/headroom/providers/antigravity/init.luau | cut -d ' ' -f 1)
+    if [ "$actual" != "$expected" ]; then
+      echo "O init.luau do Antigravity no Headroom mudou no upstream ($actual != $expected)." >&2
+      echo "Revise modules/packages/_noctalia-plugins-community/antigravity-init.luau ou remova este patch." >&2
+      exit 1
+    fi
+
+    mkdir -p "$out"
+    cp -a ${src}/. "$out/"
+    chmod -R u+w "$out"
+
+    install -Dm644 ${./antigravity-init.luau} "$out/headroom/providers/antigravity/init.luau"
+    install -Dm644 ${./antigravity_unified_spec.luau} "$out/headroom/tests/antigravity_unified_spec.luau"
+
+    python3 - "$out/headroom" <<'PY'
+    import pathlib, sys
+
+    root = pathlib.Path(sys.argv[1])
+
+    readme = root / "README.md"
+    text = readme.read_text()
+    replacements = [
+        (
+            "- **Antigravity**: the `agy` CLI or an Antigravity app, signed in with Google. Headroom reads the session Antigravity\n"
+            "  keeps in your keyring (through `secret-tool`) or in `~/.gemini/antigravity-cli/antigravity-oauth-token`. Plans\n"
+            "  without Antigravity quota show *No quota on this plan*.",
+            "- **Antigravity**: the `agy` CLI or an Antigravity app, signed in with Google. Headroom reads quota with\n"
+            "  `agy usage --json` (or from the session Antigravity keeps in your keyring through `secret-tool`, under\n"
+            "  `username=antigravity-unified` or `antigravity`, or in `~/.gemini/antigravity-cli/antigravity-oauth-token`).\n"
+            "  Plans without Antigravity quota show *No quota on this plan*.",
+        ),
+        (
+            "  - `secret-tool lookup service gemini username antigravity`, to read Antigravity's session. After a lookup that\n",
+            "  - `secret-tool lookup service gemini username antigravity-unified` (then `antigravity`), to read Antigravity's\n"
+            "    session when `agy usage` is unavailable or fails. After a lookup that\n",
+        ),
+        (
+            "  - `env AGY_CLI_DISABLE_AUTO_UPDATE=true agy models`, when the Antigravity session has expired, at most every 10\n"
+            "    minutes. agy renews its own session.",
+            "  - `env AGY_CLI_DISABLE_AUTO_UPDATE=true agy usage --json`, at each Antigravity refresh (no prompt, no model tokens).\n"
+            "  - `env AGY_CLI_DISABLE_AUTO_UPDATE=true agy models`, when the Antigravity HTTP fallback session has expired, at\n"
+            "    most every 10 minutes. agy renews its own session.",
+        ),
+    ]
+    for old, new in replacements:
+        if old in text:
+            text = text.replace(old, new, 1)
+    readme.write_text(text)
+
+    run_lua = root / "tests/run.luau"
+    run_text = run_lua.read_text()
+    needle = 'require("./providers_spec")'
+    assert needle in run_text, "tests/run.luau layout changed"
+    run_lua.write_text(run_text.replace(needle, needle + '\nrequire("./antigravity_unified_spec")', 1))
+
+    # Same bundle tests/run.sh builds so Luau's file-less VM can load every module.
+    files = [p for p in root.rglob("*.luau") if p.relative_to(root).parts[0] != "tests"]
+    files += list(root.glob("providers/*/*.svg")) + list(root.glob("tests/fixtures/*.json"))
+    files += [root / "translations/en.json", root / "plugin.toml"]
+
+    def quote(s):
+        level = 0
+        while "]" + "=" * level + "]" in s:
+            level += 1
+        return f"[{'=' * level}[\n{s}]{'=' * level}]"
+
+    gen = root / "tests/_generated"
+    gen.mkdir(parents=True, exist_ok=True)
+    lines = ["-- Generated by package.nix.", "return {"]
+    lines += [f'  ["{p.relative_to(root).as_posix()}"] = {quote(p.read_text())},' for p in sorted(files)]
+    (gen / "sources.luau").write_text("\n".join(lines + ["}"]) + "\n")
+    PY
+
+    luau "$out/headroom/tests/run.luau"
+    rm -rf "$out/headroom/tests/_generated"
+  ''

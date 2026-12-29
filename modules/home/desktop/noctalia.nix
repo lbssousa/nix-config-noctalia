@@ -374,7 +374,8 @@
               {
                 name = "nix-community";
                 kind = "path";
-                location = "${inputs.noctalia-plugins-community}";
+                # Patch local do Headroom para o Antigravity 1.6 (flake/packages.nix).
+                location = "${pkgs.noctalia-plugins-community}";
                 enabled = true;
               }
             ];

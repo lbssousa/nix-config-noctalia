@@ -20,6 +20,12 @@ let
       dynamic-wallpapers = call ../packages/_dynamic-wallpapers/package.nix;
       game-vibes = call ../packages/_game-vibes/package.nix;
 
+      # Comunidade com patch local no Headroom para o Antigravity CLI >= 1.6
+      # (chaveiro username=antigravity-unified e cotas via `agy usage --json`).
+      noctalia-plugins-community = final.callPackage ../packages/_noctalia-plugins-community/package.nix {
+        src = inputs.noctalia-plugins-community;
+      };
+
       # O greetd 0.10.3 do branch nix-config do fork lbssousa/greetd, com:
       #  - a senha expirada (pam_acct_mgmt: NEW_AUTHTOK_REQD) no login gráfico:
       #    o 0.10.3 só falhava; o patch chama pam_chauthtok na mesma conversa,
@@ -197,6 +203,7 @@ in
         "yubikey-gpg-import"
         "dynamic-wallpapers"
         "game-vibes"
+        "noctalia-plugins-community"
         "greetd"
         "noctalia"
         "pinentry-noctalia"
