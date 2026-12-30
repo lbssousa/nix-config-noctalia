@@ -2,7 +2,12 @@
 { inputs, ... }:
 {
   flake.modules.nixos.session =
-    { pkgs, ... }:
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
     {
       imports = [ inputs.noctalia-parental-controls.nixosModules.default ];
 
@@ -27,41 +32,20 @@
 
         displayManager.noctalia-greeter = {
           enable = true;
-          # O cadeado e a digital continuam seguindo as sessões abertas.
-          # Para oferecer a chave, confirme também o LockedHint do logind.
-          package = pkgs.noctalia-greeter.overrideAttrs (old: {
-            postPatch = (old.postPatch or "") + ''
-              substituteInPlace src/greeter/open_sessions.h \
-                --replace-fail 'openSessionUsers();' 'openSessionUsers(bool lockedOnly = false);' \
-                --replace-fail 'bool remote = true;' 'bool remote = true; bool locked = false;'
-              substituteInPlace src/greeter/open_sessions.cpp \
-                --replace-fail 'openSessionUsers() {' 'openSessionUsers(bool lockedOnly) {' \
-                --replace-fail 'gboolean remote = TRUE;' 'gboolean locked = FALSE;
-                  session.locked = g_variant_lookup(props, "LockedHint", "b", &locked) && locked;
-                  gboolean remote = TRUE;' \
-                --replace-fail 'if (readSession(bus, path, timeoutMs, session))' \
-                  'if (readSession(bus, path, timeoutMs, session) && (!lockedOnly || session.locked))'
-              substituteInPlace src/greeter/greeter_surface.cpp \
-                --replace-fail 'm_methodButton->layout(*renderer);' \
-                  'm_methodButton->layout(*renderer);
-                   // Center the ink bounds, as for the adjacent login button.
-                   if (Glyph* glyph = m_methodButton->glyph()) {
-                     const auto m = renderer->measureGlyph(glyph->codepoint(), glyph->fontSize());
-                     glyph->setPosition(std::round((m_methodButton->width() - m.left - m.right) * 0.5f),
-                                        std::round((m_methodButton->height() - m.top - m.bottom) * 0.5f));
-                     glyph->setSize(std::max(m.right - m.left, 1.0f), std::max(m.bottom - m.top, 1.0f));
-                   }' \
-                --replace-fail 'const bool pin = pam_helper::isPinPrompt(message.message);' \
-                  'const bool pin = pam_helper::isPinPrompt(message.message);
-                   if (pin && !m_keyMode) {
-                     (void)cancelAuthentication();
-                     return;
-                   }' \
-                --replace-fail 'const bool key = !user.empty() && fido_device::connected();' \
-                  'const bool key = !user.empty() && fido_device::connected() && greeter::openSessionUsers(true).contains(user);'
-            '';
-          });
+          # Até o flake incorporar o novo greeter, aplique a diferença sobre
+          # e3c36c0 (já inclui a chave em sessões bloqueadas e o ícone centrado).
+          package =
+            lib.mkIf
+              (inputs.noctalia-nix.inputs.noctalia-greeter.rev == "e3c36c0f5aaca2699f3ef4eb87ae1c855300b983")
+              (
+                pkgs.noctalia-greeter.overrideAttrs (old: {
+                  patches = (old.patches or [ ]) ++ [ ./greeter-session-actions.patch ];
+                })
+              );
           settings = {
+            # Com a home bloqueada pelo homed, a sessão fica congelada e
+            # cabe ao greeter desligar os monitores após 30 s de inatividade.
+            idle.timeout = 30;
             keyboard = {
               layout = "br";
               variant = "abnt2";
@@ -104,6 +88,61 @@
       services.logind.settings.Login = {
         HandlePowerKey = "ignore";
         HandlePowerKeyLongPress = "poweroff";
+      };
+
+      # O homed pode congelar a sessão inteira. Conte o tempo com as telas
+      # apagadas fora dela, tanto na tomada quanto na bateria.
+      systemd.services.noctalia-auto-suspend = {
+        description = "Suspender após 10 minutos com as telas desligadas";
+        wantedBy = [ "multi-user.target" ];
+        path = [
+          pkgs.systemd
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        serviceConfig.Restart = "on-failure";
+        script = ''
+          dark_session() {
+            local output status power connected=no session user
+            for output in /sys/class/drm/card*-*; do
+              read -r status < "$output/status" || return 1
+              [[ $status != disconnected ]] || continue
+              [[ $status == connected ]] || return 1
+              connected=yes
+              read -r power < "$output/dpms" || return 1
+              [[ $power == Off ]] || return 1
+            done
+            [[ $connected == yes ]] || return 1
+            session=$(loginctl show-seat seat0 -p ActiveSession --value) || return 1
+            [[ -n $session ]] || return 1
+            [[ $(loginctl show-session "$session" -p Active --value) == yes ]] || return 1
+            user=$(loginctl show-session "$session" -p Name --value) || return 1
+            if [[ $user != "${config.services.greetd.settings.default_session.user}" ]]; then
+              [[ $(loginctl show-session "$session" -p LockedHint --value) == yes ]] || return 1
+            fi
+            echo "$session"
+          }
+
+          previous=
+          elapsed=0
+          while sleep 10; do
+            current=$(dark_session) || current=
+            if [[ -z $current || $current != "$previous" ]]; then
+              previous=$current
+              elapsed=0
+              continue
+            fi
+            elapsed=$((elapsed + 10))
+            if (( elapsed >= 600 )); then
+              systemd-inhibit --list --json=short | jq -e '
+                all(.[]; .mode != "block" or (.what | test("(^|:)(idle|sleep)(:|$)") | not))
+              ' >/dev/null || continue
+              [[ $(dark_session) == "$current" ]] || continue
+              elapsed=0
+              systemctl --check-inhibitors=yes suspend || echo "Suspensão recusada"
+            fi
+          done
+        '';
       };
 
       hardware.bluetooth.powerOnBoot = true;

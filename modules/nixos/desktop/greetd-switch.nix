@@ -473,6 +473,26 @@
         exec ${cfg.package}/bin/greetd --config "$config"
       '';
 
+      # O greetd só passa o ambiente de start_session após autenticar.
+      # O alvo tem de ser a única sessão gráfica local da própria conta.
+      endSession = pkgs.writeShellApplication {
+        name = "greetd-end-session";
+        runtimeInputs = [
+          pkgs.systemd
+          sessions
+        ];
+        text = ''
+          [[ ''${PAM_TYPE:-} == open_session && -n ''${NOCTALIA_END_SESSION:-} ]] || exit 0
+          [[ -n ''${PAM_USER:-} && ''${XDG_SEAT:-} == ${fprintSeat} ]] || exit 1
+          [[ $NOCTALIA_END_SESSION =~ ^[a-zA-Z0-9]+$ ]] || exit 1
+          tty=''${PAM_TTY:-}
+          target=$(greetd-switch-sessions "$PAM_USER" "$XDG_SEAT" "''${XDG_SESSION_ID:-}" "''${tty#/dev/}")
+          [[ $target == "$NOCTALIA_END_SESSION" ]] || exit 1
+          [[ $(loginctl show-session "$target" -p LockedHint --value) == yes ]] || exit 1
+          exec loginctl terminate-session "$target"
+        '';
+      };
+
       # pam_exec, como root, ao abrir e fechar a sessão; o PAM_USER já se
       # autenticou. A sessão nova (XDG_SESSION_ID, do pam_systemd) e a do VT
       # dela ficam de fora. Mesma política da digital: só uma sessão
@@ -486,6 +506,7 @@
         text = ''
           [[ ''${PAM_TYPE:-} == open_session && -n ''${PAM_USER:-} ]] || exit 0
           tty=''${PAM_TTY:-}
+          [[ -z ''${NOCTALIA_END_SESSION:-} ]] || exit 0
           mapfile -t found < <(greetd-switch-sessions "$PAM_USER" "''${XDG_SEAT:-seat0}" "''${XDG_SESSION_ID:-}" "''${tty#/dev/}")
           if (( ''${#found[@]} == 1 )); then
             loginctl unlock-session "''${found[0]}" || true
@@ -660,12 +681,31 @@
               };
             };
 
+        # O greeter só oferece o botão quando o módulo PAM está instalado.
+        environment.etc."noctalia-end-session".text = "1\n";
+        security.pam.services.greetd.rules.session.end-locked-session = {
+          order = 20000;
+          control = "required";
+          modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
+          args = [
+            "quiet"
+            "${lib.getExe endSession}"
+          ];
+        };
+
         security.pam.services.greetd-switch.text = lib.mkForce ''
           ${config.security.pam.services.greetd.text}
           session optional ${config.security.pam.package}/lib/security/pam_exec.so quiet ${lib.getExe unlock}
         '';
 
         security.polkit.extraConfig = ''
+          polkit.addRule(function (action, subject) {
+            if (["org.freedesktop.login1.suspend", "org.freedesktop.login1.suspend-multiple-sessions"].indexOf(action.id) >= 0 &&
+                subject.user == "${greeterUser}" && subject.local && subject.active &&
+                subject.seat == "${fprintSeat}") {
+              return polkit.Result.YES;
+            }
+          });
           polkit.addRule(function (action, subject) {
             if (action.id == "org.freedesktop.systemd1.manage-units" &&
                 action.lookup("verb") == "start" &&

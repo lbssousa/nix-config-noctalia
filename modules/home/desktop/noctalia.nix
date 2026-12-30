@@ -162,9 +162,8 @@ in
           };
 
           # Como no hypridle do Omarchy: bloqueia aos 5 minutos sem atividade
-          # e desliga a tela 30 s depois, sem suspender (a suspensão fica para
-          # a tampa, o menu de sessão e a bateria crítica). A cafeína (ou
-          # qualquer inibidor de ociosidade, como um vídeo tocando) impede.
+          # e desliga a tela 30 s depois. A cafeína impede essas ações.
+          # O sistema suspende após 10 min com a tela apagada (session.nix).
           # Definir um comportamento aqui tira os padrões da Noctalia (bloqueio
           # e monitor desligado, ambos desativados).
           idle = {
