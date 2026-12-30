@@ -31,7 +31,8 @@ let
       #    o 0.10.3 só falhava; o patch chama pam_chauthtok na mesma conversa,
       #    e os prompts (senha atual, nova, confirmação) chegam ao greeter como
       #    auth_message. O upstream já tem o equivalente, ainda sem release;
-      #  - terminal.graphics (nixos/desktop/session.nix).
+      #  - terminal.graphics (nixos/desktop/session.nix);
+      #  - general.include_greeter_time (nixos/desktop/greetd-switch.nix).
       inherit (inputs.greetd.packages.${final.stdenv.hostPlatform.system}) greetd;
 
       # Família Noctalia (noctalia, noctalia-greeter, umbriel,

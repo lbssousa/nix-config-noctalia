@@ -237,6 +237,8 @@
       # Umbriel recusando uma segunda sessão do mesmo usuário) ou idle (a tela
       # fica ociosa). Sem nenhum, entra o bob, com uma sessão de 5 s.
       switchSession = pkgs.writeShellScript "greetd-switch-test-session" ''
+        # Os clientes de teste não têm compositor para liberar o VT.
+        ${pkgs.python3}/bin/python3 -c 'import fcntl; fcntl.ioctl(0, 0x4B3A, 0)'
         suffix=
         [ "$(id -un)" = alice ] || suffix=-$(id -un)
         while true; do
@@ -258,6 +260,10 @@
             import subprocess
             import time
 
+            # KDSETMODE, KD_TEXT. O greeter intermediário que volta à
+            # sessão anterior precisa liberar seu próprio VT antes daqui.
+            import fcntl
+            fcntl.ioctl(0, 0x4B3A, 0)
             vt = os.environ.get("XDG_VTNR", "")
             with open("/tmp/ctl/greeters", "a") as f:
                 f.write(f"vt={vt!r}\n")
@@ -276,6 +282,8 @@
             elif take("bob-long"):
                 user, cmd = "bob", ["${switchSession}"]
             elif take("alice-again"):
+                # Simule o tempo de entrada do PIN antes da sessão curta.
+                time.sleep(1.2)
                 user, cmd = "alice", ["false"]
             elif os.path.exists("/tmp/ctl/idle"):
                 # Ociosa, como uma tela de login onde ninguém entrou. Faz as vezes
@@ -765,6 +773,8 @@
             systemd.tmpfiles.rules = [ "d /tmp/ctl 0777 root root -" ];
             services.greetd = {
               enable = true;
+              package = patched.greetd;
+              settings.terminal.graphics = true;
               settings.default_session.command = "${switchGreeter}";
             };
           };

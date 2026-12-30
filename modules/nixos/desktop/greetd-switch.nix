@@ -76,19 +76,15 @@
         $CC -shared -fPIC -I${lib.getDev pkgs.linux-pam}/include \
           ${./greetd-switch-method.c} -L${lib.getLib pkgs.linux-pam}/lib -lpam -o "$out"
       '';
-      # A escolha só encaminha a conversa. A pilha login já traz o
-      # pam_systemd_home, inclusive para o PIN das chaves cadastradas nele.
-      keyAuth =
-        let
-          u2f = config.security.pam.u2f.enable;
-        in
-        lib.optionalString (config.security.pam.services ? noctalia-lock-key) ''
-          auth [success=ignore ignore=${if u2f then "2" else "ignore"} default=die] ${method}
-          ${lib.optionalString u2f ''
-            auth [success=ignore default=1] ${pkgs.linux-pam}/lib/security/pam_exec.so quiet ${homeReady}
-            auth sufficient ${pkgs.pam_u2f}/lib/security/pam_u2f.so cue
-          ''}
-        '';
+      # Só uma sessão gráfica bloqueada no seat permite usar a chave.
+      # Confira de novo no PAM, independentemente da escolha do greeter.
+      lockedSession = pkgs.writeShellScript "greetd-locked-session" ''
+        set -eu
+        session=$(${lib.getExe sessions} "$PAM_USER" ${fprintSeat})
+        [[ -n $session && $session != *$'\n'* ]] || exit 1
+        [[ $(${pkgs.systemd}/bin/loginctl show-session "$session" -p LockedHint --value) == yes ]] || exit 1
+        exec ${homeReady} "$PAM_USER"
+      '';
       greeterUser = cfg.settings.default_session.user;
       fprintDir = "/run/greetd-switch-fprint";
       # As leituras erradas recentes de cada conta: só do root.
@@ -377,6 +373,23 @@
       toml = pkgs.formats.toml { };
       maxPerSession = 4;
 
+      # Com terminal.graphics o greetd entrega o VT em KD_GRAPHICS.
+      # O atalho de retorno não inicia o compositor que assumiria o VT.
+      # Em VT_AUTO, o Linux ignora a troca enquanto ele estiver gráfico.
+      releaseVT = pkgs.runCommand "greetd-release-vt" { nativeBuildInputs = [ pkgs.stdenv.cc ]; } ''
+        $CC -x c - -o "$out" <<'EOF'
+        #include <linux/kd.h>
+        #include <stdio.h>
+        #include <sys/ioctl.h>
+        #include <unistd.h>
+        int main(void) {
+            if (ioctl(STDIN_FILENO, KDSETMODE, KD_TEXT) == 0) return 0;
+            perror("KDSETMODE KD_TEXT");
+            return 1;
+        }
+        EOF
+      '';
+
       # Roda como o usuário do greeter. $1: o nome da instância.
       greeter = pkgs.writeShellApplication {
         name = "greetd-switch-greeter";
@@ -410,8 +423,18 @@
               fi
             fi
             # Senão, a tela de login fica.
-            if [[ -n $target ]] && loginctl activate "$target"; then
-              exit 0
+            if [[ -n $target ]]; then
+              if ${releaseVT} && loginctl activate "$target"; then
+                for _ in {1..20}; do
+                  if [[ $(loginctl show-seat "$seat" -p ActiveSession --value) == "$target" ]]; then
+                    exit 0
+                  fi
+                  sleep 0.1
+                done
+              fi
+              # A aceitação do pedido pelo logind não garante a troca.
+              echo "Falha ao voltar do tty$vt à sessão $target. Reabrindo o greeter." |
+                systemd-cat -t greetd-switch-greeter || true
             fi
           fi
           : > "$state/had-session"
@@ -433,6 +456,9 @@
             };
             default_session.command = "${lib.getExe greeter} ${instance} ${cfg.settings.default_session.command}";
             general.service = "greetd-switch";
+            # A sessão duplicada dura milissegundos. Conte a interação no
+            # greeter para que o limite de reinícios não atrase a volta ao VT.
+            general.include_greeter_time = true;
           }
         );
 
@@ -596,8 +622,45 @@
           ];
         };
 
+        # Nos dois greeters, a senha alimenta login (inclusive o oo7).
+        # A chave termina a autenticação aqui, sem cair na pilha de senha.
+        security.pam.services.greetd.rules.auth =
+          lib.mkIf (config.security.pam.services ? noctalia-lock-key)
+            {
+              method = {
+                order = 9000;
+                # PAM_IGNORE em um salto de pam_setcred contamina o resultado
+                # da pilha. Pule as duas regras da chave com PAM_SUCCESS.
+                control = "[success=2 ignore=ignore default=die]";
+                modulePath = "${method}";
+                args = lib.attrNames (config.my.homedUsers or { });
+              };
+              locked-session = {
+                order = 9010;
+                control = "requisite";
+                modulePath = "${pkgs.linux-pam}/lib/security/pam_exec.so";
+                args = [
+                  "quiet"
+                  "${lockedSession}"
+                ];
+              };
+              resume-key = {
+                order = 9020;
+                control = "[success=done default=die]";
+                modulePath =
+                  if config.security.pam.u2f.enable then
+                    "${pkgs.pam_u2f}/lib/security/pam_u2f.so"
+                  else
+                    "${pkgs.linux-pam}/lib/security/pam_deny.so";
+                args = lib.optionals config.security.pam.u2f.enable [
+                  "cue"
+                  "pinverification=1"
+                  "userpresence=1"
+                ];
+              };
+            };
+
         security.pam.services.greetd-switch.text = lib.mkForce ''
-          ${keyAuth}
           ${config.security.pam.services.greetd.text}
           session optional ${config.security.pam.package}/lib/security/pam_exec.so quiet ${lib.getExe unlock}
         '';

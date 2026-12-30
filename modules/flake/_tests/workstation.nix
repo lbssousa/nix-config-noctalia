@@ -256,6 +256,40 @@ in
     '';
   };
 
+  # O greetd inicia a conta do greeter sem pam_authenticate. Teste as
+  # pilhas geradas sem trocar de VT nem precisar de KVM.
+  greetd-setcred =
+    let
+      pamDir =
+        builtins.dirOf
+          self.nixosConfigurations.barbudus.config.environment.etc."pam.d/greetd".source;
+    in
+    pkgs.runCommand "greetd-setcred"
+      {
+        nativeBuildInputs = [ pkgs.stdenv.cc ];
+        buildInputs = [ pkgs.linux-pam ];
+      }
+      ''
+        $CC -x c - -lpam -o check <<'EOF'
+        #include <security/pam_appl.h>
+        #include <stdio.h>
+        int main(int argc, char **argv) {
+            struct pam_conv conv = {0};
+            pam_handle_t *pam = NULL;
+            int rc = pam_start_confdir(argv[1], "greeter", &conv, "${pamDir}", &pam);
+            if (rc != PAM_SUCCESS) return rc;
+            rc = pam_setcred(pam, PAM_ESTABLISH_CRED);
+            if (rc == PAM_SUCCESS) rc = pam_setcred(pam, PAM_DELETE_CRED);
+            if (rc != PAM_SUCCESS) fprintf(stderr, "%s: %s\n", argv[1], pam_strerror(pam, rc));
+            pam_end(pam, rc);
+            return rc;
+        }
+        EOF
+        ./check greetd
+        ./check greetd-switch
+        touch "$out"
+      '';
+
   # Sessão gráfica do bigodon (sem NVIDIA) com o coelho, usuário sem
   # customizações: o greeter já abre na senha dele ([user].default), o login
   # sobe o Umbriel e a Noctalia, e dentro da sessão o agente de polkit da
@@ -337,6 +371,15 @@ in
           # teste (numa VM lenta, os painéis seguintes demoram).
           as_user("noctalia msg caffeine-enable")
           machine.screenshot("sessao")
+
+      with subtest("a senha do primeiro login desbloqueia o chaveiro oo7"):
+          machine.wait_until_succeeds(
+              f"systemd-run --user --machine={user}@.host --wait --pipe --quiet "
+              "/run/current-system/sw/bin/busctl --user get-property org.freedesktop.secrets "
+              "/org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked "
+              "| grep -qx 'b false'",
+              timeout=60,
+          )
 
       with subtest("pkexec pelo agente de polkit da Noctalia, com a senha do admin"):
           in_session("pkexec", "pkexec touch /tmp/polkit-ok")
