@@ -2,12 +2,7 @@
 { inputs, ... }:
 {
   flake.modules.nixos.session =
-    {
-      config,
-      pkgs,
-      lib,
-      ...
-    }:
+    { config, pkgs, ... }:
     {
       imports = [ inputs.noctalia-parental-controls.nixosModules.default ];
 
@@ -32,16 +27,6 @@
 
         displayManager.noctalia-greeter = {
           enable = true;
-          # Até o flake incorporar o novo greeter, aplique a diferença sobre
-          # e3c36c0 (já inclui a chave em sessões bloqueadas e o ícone centrado).
-          package =
-            lib.mkIf
-              (inputs.noctalia-nix.inputs.noctalia-greeter.rev == "e3c36c0f5aaca2699f3ef4eb87ae1c855300b983")
-              (
-                pkgs.noctalia-greeter.overrideAttrs (old: {
-                  patches = (old.patches or [ ]) ++ [ ./greeter-session-actions.patch ];
-                })
-              );
           settings = {
             # Com a home bloqueada pelo homed, a sessão fica congelada e
             # cabe ao greeter desligar os monitores após 30 s de inatividade.
@@ -60,8 +45,7 @@
               fingerprint_unlock_command = "/run/current-system/sw/bin/greetd-switch-fprint";
             };
             appearance = {
-              # Patch do PR noctalia-greeter#131 (ver modules/flake/packages.nix):
-              # mostra o nome completo (AccountsService RealName/GECOS).
+              # Mostra o nome completo (AccountsService RealName/GECOS).
               show_real_names = true;
               # Mesmo tema da shell (paleta padrão Noctalia). Esquemas embutidos
               # usam sempre a variante escura no greeter; fixado aqui, vence a
