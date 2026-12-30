@@ -264,9 +264,16 @@ noctalia-nix publica no Cachix **lbssousa-noctalia**, que todos os hosts e o
    atualiza o input, avalia os hosts, confere que nada da família Noctalia
    seria compilado localmente e commita o lock no `main`.
 
-**Na máquina:** o `just upgrade` só baixa. Antes de compilar, ele confere
-(`--dry-run`) que nenhum pacote da família Noctalia seria compilado
-localmente; se algum fosse, ele para (`ALLOW_LOCAL_NOCTALIA_BUILD=1` força).
+Na máquina, `just upgrade` começa com `git pull --ff-only` no clone da
+configuração e para se os históricos divergirem. Em seguida, atualiza o
+`flake.lock`, faz commit apenas desse arquivo se houver mudanças e envia
+os commits pendentes, mesmo quando o lock não muda. Com
+`AUTO_COMMIT=false just upgrade`, o pull continua ativo e o commit e o
+push automáticos ficam desativados.
+
+Antes de compilar, a receita confere com `--dry-run` se algum pacote da
+família Noctalia seria compilado localmente. Nesse caso, ela para.
+Para permitir a compilação local, use `ALLOW_LOCAL_NOCTALIA_BUILD=1`.
 
 **Segredos:**
 - no noctalia-nix: `CACHIX_AUTH_TOKEN` e `FORKS_TOKEN`, cadastrados a partir

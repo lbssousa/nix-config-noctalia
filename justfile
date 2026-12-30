@@ -7,7 +7,7 @@ flake_root := env_var_or_default("FLAKE_DIR", justfile_directory())
 justfile_file := justfile_directory() + "/justfile"
 
 # When "true", flake.lock is committed and pushed automatically after
-# update/upgrade, if the file was modified.
+# update/upgrade, if the file was modified. Upgrade also pushes pending commits.
 # Usage: just auto_commit=false update   or   AUTO_COMMIT=false just update
 auto_commit := env_var_or_default("AUTO_COMMIT", "true")
 
@@ -148,7 +148,7 @@ diff host='':
   next="$(nix build "{{flake_root}}#nixosConfigurations.${host}.config.system.build.toplevel" --no-link --print-out-paths)"
   nvd diff /run/current-system "$next"
 
-# Updates the lock (auto_commit), builds, then switches or sets boot (upgrade_mode).
+# Pulls the branch, updates the lock, pushes pending commits and builds (upgrade_mode).
 upgrade host='' *args:
   #!/usr/bin/env bash
   set -euo pipefail
@@ -157,7 +157,13 @@ upgrade host='' *args:
     switch|boot|auto) ;;
     *) echo "error: upgrade_mode must be switch, boot or auto (got '$mode')" >&2; exit 1 ;;
   esac
+  git -C "{{flake_root}}" pull --ff-only
   just --justfile "{{justfile_file}}" auto_commit="{{auto_commit}}" update
+  # update already pushes when it changes the lock. Also retry a pending push
+  # when the lock is unchanged, without publishing unrelated staged files.
+  if [[ "{{auto_commit}}" == "true" ]] && ! git -C "{{flake_root}}" merge-base --is-ancestor HEAD '@{upstream}'; then
+    git -C "{{flake_root}}" push
+  fi
   host="{{host}}"
   host="${host:-$(hostname)}"
   toplevel="{{flake_root}}#nixosConfigurations.${host}.config.system.build.toplevel"
@@ -224,8 +230,7 @@ update *inputs:
     echo ""
   fi
   if [[ "{{auto_commit}}" == "true" ]] && ! git diff --quiet flake.lock; then
-    git add flake.lock
-    git commit -m "flake: update flake.lock"
+    git commit -m "flake: update flake.lock" -- flake.lock
     git push
   fi
 
