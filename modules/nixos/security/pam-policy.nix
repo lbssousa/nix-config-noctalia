@@ -40,8 +40,8 @@
 # destranca o home com a senha ou com a chave FIDO2 cadastrada no homed (PIN e
 # toque); para as contas locais responde "usuário desconhecido" e a pilha
 # segue. No sudo, run0 e polkit a digital e o pam_u2f continuam antes dele.
-# Na tela de bloqueio, essas contas ficam sem a digital
-# (home/desktop/noctalia.nix). Com uma chave cadastrada, o pam_systemd_home
+# A digital fica disponível enquanto o home está ativo.
+# Com uma chave cadastrada, o pam_systemd_home
 # pede o PIN antes da senha, mesmo sem a chave conectada; por isso, no
 # "noctalia-lock", um pam_unix "optional" vem antes dele só para pedir a
 # senha, que o pam_systemd_home então usa direto.
@@ -79,6 +79,7 @@
       ];
 
       homed = config.services.homed.enable;
+      homeReady = import ./_home-ready.nix { inherit config lib pkgs; };
       lockAuth = config.security.pam.services.noctalia-lock.rules.auth;
 
       fprintdSettings = {
@@ -141,6 +142,18 @@
         noctalia-lock-key = {
           fprintAuth = false;
           unixAuth = false;
+          # Com o volume fechado, pule o u2f_keys e use a chave do homed.
+          rules.auth.skip-local-key =
+            lib.mkIf (config.security.pam.u2f.enable && (config.my.homedUsers or { }) != { })
+              {
+                order = 10890;
+                control = "[success=ignore default=1]";
+                modulePath = "${pkgs.linux-pam}/lib/security/pam_exec.so";
+                args = [
+                  "quiet"
+                  "${homeReady}"
+                ];
+              };
         };
       };
     };

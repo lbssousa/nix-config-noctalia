@@ -612,6 +612,13 @@
                 fs = int(machine.succeed("df -B1 --output=size /home/alice | tail -n 1"))
                 assert abs(fs - quota) * 100 < 5 * quota, (fs, quota)
 
+            with subtest("bloquear o home preserva a sessão e a senha da tela o reabre"):
+                machine.succeed("systemctl start noctalia-lock-home@1000.service")
+                machine.succeed("homectl inspect alice | grep -q 'State: locked'")
+                machine.succeed("echo ${homedPassword} | pamtester noctalia-lock alice authenticate", timeout=30)
+                machine.wait_until_succeeds("homectl inspect alice | grep -q 'State: active'")
+                machine.succeed("pgrep -u alice fish")
+
             with subtest("run0 aceita a senha do homed"):
                 # Sem o "Password:" do login na tela, o prompt esperado é o do run0.
                 machine.send_chars("clear\n")

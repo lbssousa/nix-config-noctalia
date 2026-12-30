@@ -189,13 +189,6 @@ in
           # segunda tela de login num VT novo (nixos/desktop/greetd-switch.nix).
           shell.session.power.switch_user = lib.mkDefault "/run/current-system/sw/bin/greetd-switch-user";
 
-          # Contas do homed (security/homed.nix): só um segredo destranca o home,
-          # e a digital não fornece um. A tela de bloqueio fica com a senha
-          # e a chave de segurança, que o pam_systemd_home confere.
-          lockscreen = lib.mkIf config.my.homed {
-            fingerprint = false;
-          };
-
           # Uma pasta só nos dois modos: o painel não sai dela, e os conjuntos
           # (bluefin, nixos, dinamicos/...) precisam ficar à vista. A troca
           # day/night é do noctalia-dynamic-wallpaper, pelo nascer e pôr do sol.

@@ -68,11 +68,8 @@
 # dele somem, e o nix-gc apagaria a geração do home-manager em uso. O
 # homed-session-<usuário> a segura em /nix/var/nix/gcroots/homed.
 #
-# A digital não destranca o home (o leitor só confirma, não fornece segredo):
-# para estas contas, a tela de bloqueio da Noctalia fica sem a digital
-# (home/desktop/noctalia.nix) e usa a senha ou o PIN da chave FIDO2, que
-# o pam_systemd_home confere (security/pam-policy.nix). No sudo, run0 e polkit a digital
-# continua, porque ali o home já está aberto.
+# A digital só destranca a tela com o home ativo. Com lockscreen.lock_home,
+# a senha ou a chave FIDO2 cadastrada no homed reabre o volume.
 {
   config,
   inputs,
@@ -534,6 +531,19 @@ in
           '';
         };
 
+        security.polkit.extraConfig = ''
+          polkit.addRule(function (action, subject) {
+            var units = ${
+              builtins.toJSON (lib.mapAttrs (_: u: "noctalia-lock-home@${toString u.uid}.service") cfg)
+            };
+            if (action.id == "org.freedesktop.systemd1.manage-units" &&
+                action.lookup("verb") == "start" && subject.local && subject.active &&
+                units[subject.user] && action.lookup("unit") == units[subject.user]) {
+              return polkit.Result.YES;
+            }
+          });
+        '';
+
         systemd = {
           # Contas provisional: ativa no login a geração do home-manager do
           # último nixos-rebuild (/etc/homed-users.json), quando o perfil ativo é
@@ -580,6 +590,16 @@ in
                   RemainAfterExit = true;
                   ExecStart = "${lib.getExe homedSession} ${name} start";
                   ExecStop = "${lib.getExe homedSession} ${name} stop";
+                };
+              }
+            ) cfg
+            // lib.mapAttrs' (
+              name: u:
+              lib.nameValuePair "noctalia-lock-home@${toString u.uid}" {
+                description = "Bloquear o home de ${name} com a tela";
+                serviceConfig = {
+                  Type = "oneshot";
+                  ExecStart = "${pkgs.systemd}/bin/homectl lock ${name}";
                 };
               }
             ) cfg

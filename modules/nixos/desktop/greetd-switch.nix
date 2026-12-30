@@ -71,6 +71,24 @@
 
     let
       cfg = config.services.greetd;
+      homeReady = import ../security/_home-ready.nix { inherit config lib pkgs; };
+      method = pkgs.runCommand "greetd-switch-method.so" { nativeBuildInputs = [ pkgs.stdenv.cc ]; } ''
+        $CC -shared -fPIC -I${lib.getDev pkgs.linux-pam}/include \
+          ${./greetd-switch-method.c} -L${lib.getLib pkgs.linux-pam}/lib -lpam -o "$out"
+      '';
+      # A escolha só encaminha a conversa. A pilha login já traz o
+      # pam_systemd_home, inclusive para o PIN das chaves cadastradas nele.
+      keyAuth =
+        let
+          u2f = config.security.pam.u2f.enable;
+        in
+        lib.optionalString (config.security.pam.services ? noctalia-lock-key) ''
+          auth [success=ignore ignore=${if u2f then "2" else "ignore"} default=die] ${method}
+          ${lib.optionalString u2f ''
+            auth [success=ignore default=1] ${pkgs.linux-pam}/lib/security/pam_exec.so quiet ${homeReady}
+            auth sufficient ${pkgs.pam_u2f}/lib/security/pam_u2f.so cue
+          ''}
+        '';
       greeterUser = cfg.settings.default_session.user;
       fprintDir = "/run/greetd-switch-fprint";
       # As leituras erradas recentes de cada conta: só do root.
@@ -155,6 +173,9 @@
           # Toda execução termina com uma palavra final, para o cliente não esperar à toa.
           trap '[[ -n $finished ]] || say unavailable' EXIT
 
+          homeReady() {
+            ${homeReady} "$user"
+          }
           # A sessão para onde voltar: exatamente uma.
           target() {
             local found
@@ -198,7 +219,7 @@
           }
 
           session=$(target)
-          if [[ -z $session ]] || ! greeterInFront; then
+          if [[ -z $session ]] || ! greeterInFront || ! homeReady; then
             finish unavailable
           fi
 
@@ -213,7 +234,14 @@
             exec 3< <(exec env LC_ALL=C stdbuf -oL ${config.services.greetd.switchUser.fingerprintVerifier} -f any -- "$user" 2>&1)
             verifier=$!
             # Se o greeter sair da frente (outro VT), a leitura para.
-            ( while sleep 1; do greeterInFront || { kill "$verifier" 2>/dev/null; exit 0; }; done ) &
+            (
+              while sleep 1; do
+                if ! greeterInFront || ! homeReady; then
+                  kill "$verifier" 2>/dev/null
+                  exit 0
+                fi
+              done
+            ) &
             watcher=$!
             while IFS= read -r line <&3; do
               case $line in
@@ -236,7 +264,7 @@
                 # Confere de novo o destino e o greeter, traz a sessão para a
                 # frente, confirma que o seat foi para ela e só então desbloqueia:
                 # nunca uma sessão desbloqueada atrás de outra.
-                if [[ $(target) != "$session" ]] || ! greeterInFront; then
+                if [[ $(target) != "$session" ]] || ! greeterInFront || ! homeReady; then
                   finish failed
                 fi
                 loginctl activate "$session" || finish failed
@@ -245,6 +273,7 @@
                   sleep 0.1
                 done
                 [[ $(loginctl show-seat "$seat" -p ActiveSession --value 2>/dev/null) == "$session" ]] || finish failed
+                homeReady || finish failed
                 loginctl unlock-session "$session" || finish failed
                 finish matched
                 ;;
@@ -568,6 +597,7 @@
         };
 
         security.pam.services.greetd-switch.text = lib.mkForce ''
+          ${keyAuth}
           ${config.security.pam.services.greetd.text}
           session optional ${config.security.pam.package}/lib/security/pam_exec.so quiet ${lib.getExe unlock}
         '';
