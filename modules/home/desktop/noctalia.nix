@@ -137,14 +137,11 @@ in
         systemd.enable = true;
 
         settings = {
-          # "Escala da Interface" e "Escala da Fonte" (Aparência ›
-          # Acessibilidade): escala de toda a shell (painéis, launcher, central
-          # de controle, notificações) e do texto em todos os usuários. A
-          # escala da interface fica em 1.0 (o padrão da Noctalia), e a do texto
-          # em 1.2, sem alterar ícones nem espaçamento.
+          # Com a interface e a barra em 1.0, o relógio de 14 px passa a
+          # 14,7 px (≈ 11 pt do GNOME). A escala da fonte vale para toda a shell.
           accessibility = {
             ui_scale = lib.mkDefault 1.0;
-            font_scale = lib.mkDefault 1.2;
+            font_scale = lib.mkDefault 1.05;
           };
 
           # Permite aumentar o volume até 150% sem alterar o nível atual.
@@ -263,12 +260,11 @@ in
             # Flutuante, em formato de pílula: 6 px abaixo da borda superior,
             # 5% de cada lateral (calculado por monitor) e raio 50 (maior que
             # meia altura da barra, o que deixa as pontas totalmente
-            # arredondadas). Escala do conteúdo e margem nas pontas conforme a
-            # barra atual configurada pela interface, para todos os usuários.
+            # arredondadas). A escala 1.0 mantém os ícones de status em 16 px.
             margin_edge = lib.mkDefault 6;
             margin_ends = lib.mkDefault "5%";
             radius = lib.mkDefault 50;
-            scale = lib.mkDefault 1.1;
+            scale = lib.mkDefault 1.0;
             start = lib.mkDefault [
               "noctalia/umbriel-companion:bar"
               "workspaces"
