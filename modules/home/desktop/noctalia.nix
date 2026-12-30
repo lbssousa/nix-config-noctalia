@@ -147,6 +147,9 @@ in
             font_scale = lib.mkDefault 1.2;
           };
 
+          # Permite aumentar o volume até 150% sem alterar o nível atual.
+          audio.enable_overdrive = lib.mkDefault true;
+
           # Widgets da tela de bloqueio (Configurações › Tela de Bloqueio):
           # desligados. O layout da caixa de login continua sendo gerado pela
           # interface por monitor (estado de execução em settings.toml).
