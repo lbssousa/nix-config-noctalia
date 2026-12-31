@@ -115,6 +115,10 @@
             options = "caps:escape_shifted_capslock";
             numlock_toggle = true;
           };
+          # Rolagem natural: no swipe de três dedos o workspace acompanha os
+          # dedos. O Umbriel não tem chave só para os gestos; esta inverte
+          # também a rolagem com dois dedos (o mouse não muda).
+          touchpad.natural_scroll = true;
           focus.follows_mouse = "sloppy";
           # O tema vem do cursor.toml (modo claro/escuro); sem ele, do
           # XCURSOR_THEME do sistema (nixos/desktop/cursor.nix). Num include, o
