@@ -1,0 +1,679 @@
+diff --git a/greeter/assets/translations/en.json b/greeter/assets/translations/en.json
+index d3fcddac..8db257a7 100644
+--- a/greeter/assets/translations/en.json
++++ b/greeter/assets/translations/en.json
+@@ -6,6 +6,8 @@
+     "choose-session": "Choose a session",
+     "back": "Back",
+     "caps-lock": "Caps Lock is on",
++    "use-key": "Use security key",
++    "use-password": "Use password",
+     "password": "Password",
+     "response": "Response",
+     "continue": "Continue",
+diff --git a/greeter/meson.build b/greeter/meson.build
+index db2bb44d..aae82fc1 100644
+--- a/greeter/meson.build
++++ b/greeter/meson.build
+@@ -17,7 +17,7 @@ _greeter_toml = dependency('tomlplusplus', include_type: 'system')
+ _greeter_dependencies = [toolkit_dep, pollen_desktop_ipc_dep, dependency('threads'), _greeter_toml]
+ _greeter_login = files(
+   'src/appearance.cpp', 'src/login/config.cpp', 'src/login/config_file.cpp',
+-  'src/login/handoff.cpp', 'src/login/sessions.cpp', 'src/login/session_preferences.cpp', 'src/login/shared.cpp',
++  'src/login/userdb.cpp', 'src/login/handoff.cpp', 'src/login/sessions.cpp', 'src/login/session_preferences.cpp', 'src/login/shared.cpp',
+ )
+ _greeter_login_args = []
+ subdir('service')
+diff --git a/greeter/src/auth/pam_client.cpp b/greeter/src/auth/pam_client.cpp
+index 64c7ab30..8db5a68a 100644
+--- a/greeter/src/auth/pam_client.cpp
++++ b/greeter/src/auth/pam_client.cpp
+@@ -43,7 +43,7 @@ namespace greeter {
+       return lock;
+     }
+
+-    pid_t launchHelper(int fd, bool fingerprint) {
++    pid_t launchHelper(int fd, const char* option) {
+       std::error_code error;
+       auto path = std::filesystem::read_symlink("/proc/self/exe", error);
+       if (error || !path.is_absolute()) {
+@@ -51,7 +51,7 @@ namespace greeter {
+       }
+       char name[] = POLLEN_PAM_HELPER;
+       path.replace_filename(name);
+-      char* args[]{name, fingerprint ? const_cast<char*>(pam::kScanOption) : nullptr, nullptr};
++      char* args[]{name, const_cast<char*>(option), nullptr};
+       char* env[]{nullptr};
+       posix_spawn_file_actions_t files;
+       if (::posix_spawn_file_actions_init(&files) != 0) {
+@@ -112,8 +112,8 @@ namespace greeter {
+
+   PamClient::~PamClient() { cancel(); }
+
+-  bool PamClient::start(bool fingerprint) {
+-    if (!m_primary.start(false)) {
++  bool PamClient::start(bool fingerprint, bool securityKey) {
++    if (!m_primary.start(securityKey ? pam::kKeyOption : nullptr)) {
+       return false;
+     }
+     m_clock = {};
+@@ -130,7 +130,7 @@ namespace greeter {
+         return false;
+       }
+     }
+-    if (fingerprint && !m_scan.start(true)) {
++    if (fingerprint && !m_scan.start(pam::kScanOption)) {
+       // The interactive helper remains available if the reader cannot start.
+       m_conversation(Message::ScanInfo, {});
+     }
+@@ -227,7 +227,7 @@ namespace greeter {
+     });
+   }
+
+-  bool PamClient::Channel::start(bool fingerprint) {
++  bool PamClient::Channel::start(const char* option) {
+     int sockets[2];
+     if (m_socket >= 0 || ::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sockets) < 0) {
+       return false;
+@@ -235,7 +235,7 @@ namespace greeter {
+     m_socket = sockets[0];
+     const int enabled = 1;
+     if (::setsockopt(m_socket, SOL_SOCKET, SO_PASSCRED, &enabled, sizeof(enabled)) == 0) {
+-      m_child = launchHelper(sockets[1], fingerprint);
++      m_child = launchHelper(sockets[1], option);
+     }
+     ::close(sockets[1]);
+     const auto now = bootMs();
+diff --git a/greeter/src/auth/pam_client.h b/greeter/src/auth/pam_client.h
+index 10f72a83..b76fdb89 100644
+--- a/greeter/src/auth/pam_client.h
++++ b/greeter/src/auth/pam_client.h
+@@ -17,7 +17,7 @@ namespace greeter {
+     PamClient(const PamClient&) = delete;
+     PamClient& operator=(const PamClient&) = delete;
+
+-    bool start(bool fingerprint = false);
++    bool start(bool fingerprint = false, bool securityKey = false);
+     static const char* loginSocket();
+     bool login(std::string_view username, std::string_view session);
+     bool starting() const { return m_primary.starting(); }
+@@ -35,7 +35,7 @@ namespace greeter {
+     public:
+       explicit Channel(Conversation conversation);
+       ~Channel();
+-      bool start(bool fingerprint);
++      bool start(const char* option);
+       bool login(std::string_view username, std::string_view session);
+       bool starting() const { return m_state == State::Starting && m_socket >= 0; }
+       bool unlockQuestion() const { return m_child > 0 && m_state == State::Question; }
+diff --git a/greeter/src/auth/pam_conversation.cpp b/greeter/src/auth/pam_conversation.cpp
+index 0312dd45..b83e683b 100644
+--- a/greeter/src/auth/pam_conversation.cpp
++++ b/greeter/src/auth/pam_conversation.cpp
+@@ -6,6 +6,18 @@
+ #include <unistd.h>
+
+ namespace greeter::pam {
++  namespace {
++    [[nodiscard]] inline bool isPinPrompt(std::string_view text) {
++      const auto letter = [](char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); };
++      for (std::size_t at = text.find("PIN"); at != std::string_view::npos; at = text.find("PIN", at + 1)) {
++        if ((at == 0 || !letter(text[at - 1])) && (at + 3 >= text.size() || !letter(text[at + 3]))) {
++          return true;
++        }
++      }
++      return false;
++    }
++
++  } // namespace
+   int SessionConversation::exchange(const pam_message& message, pam_response& reply) {
+     Kind kind;
+     switch (message.msg_style) {
+@@ -35,6 +47,11 @@ namespace greeter::pam {
+       const auto status = kind == Kind::Info ? Kind::ScanInfo : Kind::ScanError;
+       return sendFrame(fd, status, message.msg ? message.msg : "") ? PAM_SUCCESS : PAM_CONV_ERR;
+     }
++    // pam_systemd_home can fall back to a password when the token is absent.
++    if (mode == Mode::SecurityKey
++        && (kind == Kind::Visible || (kind == Kind::Secret && (!message.msg || !isPinPrompt(message.msg))))) {
++      return PAM_CONV_ERR;
++    }
+     // The limit pauses only while the user is asked for input. Status messages do not.
+     if (verifyLimit && (kind == Kind::Secret || kind == Kind::Visible)) {
+       ::alarm(0);
+@@ -49,6 +66,9 @@ namespace greeter::pam {
+     if (answer.receive(fd) != Read::Packet || answer.kind() != Kind::Answer) {
+       return PAM_CONV_ERR;
+     }
++    if (mode == Mode::SecurityKey && answer.text().empty()) {
++      return PAM_CONV_ERR;
++    }
+     if (verifyLimit) {
+       ::alarm(verifyLimit);
+     }
+diff --git a/greeter/src/auth/pam_conversation.h b/greeter/src/auth/pam_conversation.h
+index bef8bb81..620be8e1 100644
+--- a/greeter/src/auth/pam_conversation.h
++++ b/greeter/src/auth/pam_conversation.h
+@@ -5,7 +5,7 @@
+ namespace greeter::pam {
+   struct SessionConversation {
+     int fd;
+-    enum class Mode { Interactive, Fingerprint };
++    enum class Mode { Interactive, Fingerprint, SecurityKey };
+     Mode mode = Mode::Interactive;
+     bool failed = false;
+     // Seconds a verification may take after an answer before SIGALRM ends the
+diff --git a/greeter/src/auth/pam_helper.cpp b/greeter/src/auth/pam_helper.cpp
+index 18662d6e..4fc3eefb 100644
+--- a/greeter/src/auth/pam_helper.cpp
++++ b/greeter/src/auth/pam_helper.cpp
+@@ -12,20 +12,21 @@
+ namespace {
+   using namespace greeter::pam;
+
+-  bool authenticate(bool fingerprint) {
++  bool authenticate(SessionConversation::Mode mode) {
+     const uid_t uid = ::getuid();
+     const std::string owner = greeter::sessionUser();
+     if (owner.empty()) {
+       return false;
+     }
+-    if (fingerprint
+-        && (!installed(kUnlockFingerprint)
+-            || ::access((std::string(kPolicyDir) + "/" + kUnlockFingerprint).c_str(), R_OK) != 0)) {
++    const bool fingerprint = mode == SessionConversation::Mode::Fingerprint;
++    const char* service = fingerprint                    ? kUnlockFingerprint
++        : mode == SessionConversation::Mode::SecurityKey ? kUnlockKey
++                                                         : POLLEN_PAM_SERVICE;
++    if (mode != SessionConversation::Mode::Interactive
++        && (!installed(service) || ::access((std::string(kPolicyDir) + "/" + service).c_str(), R_OK) != 0)) {
+       return false;
+     }
+-    SessionConversation channel{
+-        kSocket, fingerprint ? SessionConversation::Mode::Fingerprint : SessionConversation::Mode::Interactive
+-    };
++    SessionConversation channel{kSocket, mode};
+     if (!fingerprint) {
+       // Wait for an abandoned helper to finish, including PAM's failure delay.
+       // The kernel drops the lock when its owner exits.
+@@ -40,8 +41,7 @@ namespace {
+     }
+     const auto conversation = channel.callback();
+     pam_handle_t* handle = nullptr;
+-    if (::pam_start(fingerprint ? kUnlockFingerprint : POLLEN_PAM_SERVICE, owner.c_str(), &conversation, &handle)
+-        != PAM_SUCCESS) {
++    if (::pam_start(service, owner.c_str(), &conversation, &handle) != PAM_SUCCESS) {
+       return false;
+     }
+     int rc = ::pam_authenticate(handle, PAM_DISALLOW_NULL_AUTHTOK);
+@@ -68,7 +68,8 @@ namespace {
+ int main(int argc, char* argv[]) {
+   using namespace greeter::pam;
+   const bool fingerprint = argc == 2 && std::string_view(argv[1]) == kScanOption;
+-  if ((argc != 1 && !fingerprint)
++  const bool key = argc == 2 && std::string_view(argv[1]) == kKeyOption;
++  if ((argc != 1 && !fingerprint && !key)
+       || ::fcntl(kSocket, F_SETFD, FD_CLOEXEC) < 0
+       || (!fingerprint && ::fcntl(kLock, F_SETFD, FD_CLOEXEC) < 0)
+       || ::prctl(PR_SET_DUMPABLE, 0) != 0
+@@ -82,6 +83,11 @@ int main(int argc, char* argv[]) {
+       || peer.uid != ::getuid()) {
+     return EXIT_FAILURE;
+   }
+-  const bool success = authenticate(fingerprint) && awaitingPeer(kSocket);
++  const bool success = authenticate(
++                           fingerprint ? SessionConversation::Mode::Fingerprint
++                               : key   ? SessionConversation::Mode::SecurityKey
++                                       : SessionConversation::Mode::Interactive
++                       )
++      && awaitingPeer(kSocket);
+   return sendFrame(kSocket, Kind::Result, success ? kSuccess : kFailure) && success ? EXIT_SUCCESS : EXIT_FAILURE;
+ }
+diff --git a/greeter/src/auth/pam_protocol.h b/greeter/src/auth/pam_protocol.h
+index 29e368fc..88653b1d 100644
+--- a/greeter/src/auth/pam_protocol.h
++++ b/greeter/src/auth/pam_protocol.h
+@@ -10,6 +10,7 @@
+
+ namespace greeter::pam {
+   inline constexpr auto kLoginSocket = "POLLEN_LOGIN_SOCKET";
++  inline constexpr char kKeyOption[] = "--security-key";
+   inline constexpr char kScanOption[] = "--fingerprint";
+   inline constexpr int kSocket = 3;
+   // Shared by a greeter's password helpers so that only one verifies at a time.
+diff --git a/greeter/src/auth/policy.h b/greeter/src/auth/policy.h
+index de87b8cb..1f09db8e 100644
+--- a/greeter/src/auth/policy.h
++++ b/greeter/src/auth/policy.h
+@@ -7,6 +7,7 @@
+ namespace greeter::pam {
+   inline constexpr auto kPolicyDir = "/etc/pam.d";
+   inline constexpr auto kLoginFingerprint = "pollen-login-fingerprint";
++  inline constexpr auto kUnlockKey = "pollen-unlock-key";
+   inline constexpr auto kUnlockFingerprint = "pollen-unlock-fingerprint";
+
+   // Only an explicit system service opts into a separate authentication path.
+diff --git a/greeter/src/login/discovery.h b/greeter/src/login/discovery.h
+index 958a2a2f..d4119b22 100644
+--- a/greeter/src/login/discovery.h
++++ b/greeter/src/login/discovery.h
+@@ -6,10 +6,21 @@
+ #include <filesystem>
+ #include <optional>
+ #include <span>
++#include <string_view>
+ #include <sys/types.h>
+
+ namespace greeter::discovery {
+   std::optional<std::filesystem::path> executable(const std::filesystem::path& program);
+   std::vector<Session> scan(std::span<const std::filesystem::path> directories, uid_t owner);
+-  std::vector<Account> accounts(std::FILE* passwd, uid_t greeter);
++  struct UserRecord {
++    std::string name;
++    uid_t uid;
++    std::string shell;
++  };
++  struct UserdbReply {
++    std::optional<UserRecord> record;
++    bool continues = false;
++  };
++  std::optional<UserdbReply> parseUserdbReply(std::string_view message);
++  std::vector<Account> accounts(std::FILE* passwd, uid_t greeter, std::span<const UserRecord> records = {});
+ } // namespace greeter::discovery
+diff --git a/greeter/src/login/sessions.cpp b/greeter/src/login/sessions.cpp
+index ba3a15af..7eded521 100644
+--- a/greeter/src/login/sessions.cpp
++++ b/greeter/src/login/sessions.cpp
+@@ -7,7 +7,6 @@
+ #include <array>
+ #include <glib.h>
+ #include <optional>
+-#include <pwd.h>
+ #include <string_view>
+ #include <sys/stat.h>
+ #include <unistd.h>
+@@ -221,30 +220,6 @@ namespace greeter {
+     return discovery::scan(dirs, 0);
+   }
+
+-  std::vector<Account> discovery::accounts(std::FILE* passwd, uid_t greeter) {
+-    constexpr std::string_view excluded[]{"root", "nobody", "greeter", "greetd", "sddm", "gdm", "lightdm"};
+-    std::vector<Account> result;
+-    while (const auto* entry = ::fgetpwent(passwd)) {
+-      const std::string_view name(entry->pw_name);
+-      const auto shell = StringUtils::pathTail(entry->pw_shell);
+-      if (entry->pw_uid < 1000
+-          || entry->pw_uid > 60000
+-          || entry->pw_uid == greeter
+-          || name.empty()
+-          || std::ranges::contains(excluded, name)
+-          || shell == "false"
+-          || shell == "nologin"
+-          || !g_utf8_validate(entry->pw_name, -1, nullptr)) {
+-        continue;
+-      }
+-      result.push_back({entry->pw_name, entry->pw_uid, {}});
+-    }
+-    // Keep the first local passwd record for a duplicate name (login_test).
+-    std::ranges::stable_sort(result, {}, &Account::name);
+-    result.erase(std::ranges::unique(result, {}, &Account::name).begin(), result.end());
+-    return result;
+-  }
+-
+   std::string publicAvatar(const std::string& name) {
+     // Login may use the public AccountsService copy, never a path inside another user's home.
+     if (name.empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0')) {
+@@ -258,17 +233,4 @@ namespace greeter {
+     return path;
+   }
+
+-  std::vector<Account> users() {
+-    // Reading the local file avoids NSS enumeration of network accounts. They can still log in by name.
+-    auto* passwd = std::fopen("/etc/passwd", "re");
+-    if (!passwd) {
+-      return {};
+-    }
+-    auto result = discovery::accounts(passwd, ::getuid());
+-    std::fclose(passwd);
+-    for (auto& account : result) {
+-      account.avatar = publicAvatar(account.name);
+-    }
+-    return result;
+-  }
+ } // namespace greeter
+diff --git a/greeter/src/login/userdb.cpp b/greeter/src/login/userdb.cpp
+new file mode 100644
+index 00000000..aaf689e4
+--- /dev/null
++++ b/greeter/src/login/userdb.cpp
+@@ -0,0 +1,263 @@
++#include "login/discovery.h"
++#include "util/string_utils.h"
++
++#include <algorithm>
++#include <cerrno>
++#include <chrono>
++#include <cstddef>
++#include <cstring>
++#include <glib.h>
++#include <nlohmann/json.hpp>
++#include <poll.h>
++#include <pwd.h>
++#include <string>
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <sys/un.h>
++#include <system_error>
++#include <unistd.h>
++#include <vector>
++
++namespace greeter {
++  namespace fs = std::filesystem;
++
++  namespace {
++
++    using json = nlohmann::json;
++
++    constexpr std::string_view kMultiplexerService = "io.systemd.Multiplexer";
++    constexpr std::string_view kNameServiceSwitchService = "io.systemd.NameServiceSwitch";
++    // Upper bound for one Varlink message; user records are a few KiB.
++    constexpr std::size_t kMaxMessageSize = 4 * 1024 * 1024;
++    // The list is loaded before the first frame: a stuck service must not hold
++    // the login screen for long.
++    constexpr time_t kSocketTimeoutSeconds = 2;
++
++    class FileDescriptor {
++    public:
++      explicit FileDescriptor(int fd) : m_fd(fd) {}
++      FileDescriptor(const FileDescriptor&) = delete;
++      FileDescriptor& operator=(const FileDescriptor&) = delete;
++      ~FileDescriptor() {
++        if (m_fd >= 0) {
++          ::close(m_fd);
++        }
++      }
++
++      [[nodiscard]] int get() const { return m_fd; }
++
++    private:
++      int m_fd;
++    };
++
++    [[nodiscard]] bool sendAll(int fd, std::string_view data) {
++      while (!data.empty()) {
++        const ssize_t written = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
++        if (written <= 0) {
++          if (written < 0 && errno == EINTR) {
++            continue;
++          }
++          return false;
++        }
++        data.remove_prefix(static_cast<std::size_t>(written));
++      }
++      return true;
++    }
++
++    void queryService(
++        const std::filesystem::path& socketPath, const std::string& service,
++        std::vector<discovery::UserRecord>& records, std::chrono::steady_clock::time_point deadline
++    ) {
++      sockaddr_un address{};
++      address.sun_family = AF_UNIX;
++      const std::string pathString = socketPath.string();
++      if (pathString.size() >= sizeof(address.sun_path)) {
++        return;
++      }
++      std::memcpy(address.sun_path, pathString.c_str(), pathString.size() + 1);
++
++      const FileDescriptor socket(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
++      if (socket.get() < 0) {
++        return;
++      }
++      const timeval timeout{.tv_sec = kSocketTimeoutSeconds, .tv_usec = 0};
++      ::setsockopt(socket.get(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
++      ::setsockopt(socket.get(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
++      if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
++        return;
++      }
++
++      const json request = {
++          {"method", "io.systemd.UserDatabase.GetUserRecord"},
++          {"parameters", {{"service", service}}},
++          {"more", true},
++      };
++      std::string payload = request.dump();
++      payload.push_back('\0');
++      if (!sendAll(socket.get(), payload)) {
++        return;
++      }
++
++      std::string buffer;
++      char chunk[16384];
++      while (std::chrono::steady_clock::now() < deadline) {
++        const auto terminator = buffer.find('\0');
++        if (terminator != std::string::npos) {
++          if (terminator > kMaxMessageSize) {
++            return;
++          }
++          const auto reply = discovery::parseUserdbReply(std::string_view(buffer).substr(0, terminator));
++          buffer.erase(0, terminator + 1);
++          if (!reply.has_value()) {
++            return;
++          }
++          if (reply->record.has_value()) {
++            records.push_back(*reply->record);
++          }
++          if (!reply->continues) {
++            return;
++          }
++          continue;
++        }
++        if (buffer.size() > kMaxMessageSize) {
++          return;
++        }
++
++        pollfd event{socket.get(), POLLIN, 0};
++        const auto remaining =
++            std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
++        if (remaining.count() <= 0 || ::poll(&event, 1, static_cast<int>(remaining.count())) <= 0) {
++          return;
++        }
++        const ssize_t received = ::recv(socket.get(), chunk, sizeof(chunk), 0);
++        if (received < 0 && errno == EINTR) {
++          continue;
++        }
++        if (received <= 0) {
++          return;
++        }
++        buffer.append(chunk, static_cast<std::size_t>(received));
++      }
++    }
++
++  } // namespace
++
++  std::optional<discovery::UserdbReply> discovery::parseUserdbReply(std::string_view message) {
++    const json reply = json::parse(message, nullptr, false);
++    if (reply.is_discarded() || !reply.is_object() || reply.contains("error")) {
++      return std::nullopt;
++    }
++
++    UserdbReply result;
++    const auto continues = reply.find("continues");
++    result.continues = continues != reply.end() && continues->is_boolean() && continues->get<bool>();
++
++    const auto parameters = reply.find("parameters");
++    if (parameters == reply.end() || !parameters->is_object()) {
++      return result;
++    }
++    const auto record = parameters->find("record");
++    if (record == parameters->end() || !record->is_object()) {
++      return result;
++    }
++    const auto userName = record->find("userName");
++    if (userName == record->end() || !userName->is_string() || userName->get_ref<const std::string&>().empty()) {
++      return result;
++    }
++    const auto disposition = record->find("disposition");
++    if (disposition != record->end()
++        && (!disposition->is_string() || disposition->get_ref<const std::string&>() != "regular")) {
++      return result;
++    }
++
++    auto uid = record->find("uid");
++    auto shell = record->find("shell");
++    if (uid == record->end()
++        || !uid->is_number_unsigned()
++        || uid->get<uint64_t>() > 60000
++        || (shell != record->end() && !shell->is_string())) {
++      return result;
++    }
++    result.record = UserRecord{
++        userName->get<std::string>(), uid->get<uid_t>(),
++        shell == record->end() ? std::string{} : shell->get<std::string>()
++    };
++    return result;
++  }
++  static std::vector<discovery::UserRecord> userdbRecords(const std::filesystem::path& directory) {
++    std::vector<std::string> services;
++    std::error_code error;
++    for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
++      const std::string service = it->path().filename().string();
++      if (!g_utf8_validate(service.c_str(), -1, nullptr)) {
++        continue;
++      }
++      if (service == kMultiplexerService || service == kNameServiceSwitchService) {
++        continue;
++      }
++      services.push_back(service);
++    }
++    std::sort(services.begin(), services.end());
++
++    std::vector<discovery::UserRecord> records;
++    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(kSocketTimeoutSeconds);
++    for (const auto& service : services) {
++      if (std::chrono::steady_clock::now() >= deadline) {
++        break;
++      }
++      queryService(directory / service, service, records, deadline);
++    }
++    return records;
++  }
++
++  std::vector<Account> discovery::accounts(std::FILE* passwd, uid_t greeter, std::span<const UserRecord> records) {
++    constexpr std::string_view excluded[]{"root", "nobody", "greeter", "greetd", "sddm", "gdm", "lightdm"};
++    std::vector<Account> result;
++
++    auto add = [&](const std::string& name, uid_t uid, std::string_view path) {
++      const auto shell = StringUtils::pathTail(path);
++      if (uid < 1000
++          || uid > 60000
++          || uid == greeter
++          || name.empty()
++          || name == "."
++          || name == ".."
++          || name.find_first_of("/:") != std::string::npos
++          || name.contains('\0')
++          || path.contains('\0')
++          || std::ranges::contains(excluded, name)
++          || shell == "false"
++          || shell == "nologin"
++          || !g_utf8_validate(name.c_str(), -1, nullptr)) {
++        return;
++      }
++      result.push_back({name, uid, {}});
++    };
++    if (passwd) {
++      while (const auto* entry = ::fgetpwent(passwd)) {
++        add(entry->pw_name, entry->pw_uid, entry->pw_shell);
++      }
++    }
++    for (const auto& record : records) {
++      add(record.name, record.uid, record.shell);
++    }
++    // Keep the first local passwd record for a duplicate name (login_test).
++    std::ranges::stable_sort(result, {}, &Account::name);
++    result.erase(std::ranges::unique(result, {}, &Account::name).begin(), result.end());
++    return result;
++  }
++
++  std::vector<Account> users() {
++    // Reading the local file avoids NSS enumeration of network accounts. They can still log in by name.
++    auto* passwd = std::fopen("/etc/passwd", "re");
++    auto records = userdbRecords("/run/systemd/userdb");
++    auto result = discovery::accounts(passwd, ::getuid(), records);
++    if (passwd) {
++      std::fclose(passwd);
++    }
++    for (auto& account : result) {
++      account.avatar = publicAvatar(account.name);
++    }
++    return result;
++  }
++} // namespace greeter
+diff --git a/greeter/src/prompt/prompt.cpp b/greeter/src/prompt/prompt.cpp
+index b7d07b96..d8c0d37f 100644
+--- a/greeter/src/prompt/prompt.cpp
++++ b/greeter/src/prompt/prompt.cpp
+@@ -186,6 +186,16 @@ namespace greeter {
+             )
+         )
+     );
++    if (m_mode == Mode::Lock && pam::installed(pam::kUnlockKey)) {
++      view.form->addChild(ui::button({.out = &view.method, .variant = ButtonVariant::Ghost, .onClick = [this] {
++                                        if (complete()) {
++                                          return;
++                                        }
++                                        cancel();
++                                        m_securityKey = !m_securityKey;
++                                        submit();
++                                      }}));
++    }
+     return root;
+   }
+
+@@ -561,6 +571,9 @@ namespace greeter {
+     view.answer->setPlaceholder(passwordPrompt ? password : "");
+     view.answer->setVisible(question);
+     view.answer->setEnabled(question);
++    if (view.method) {
++      view.method->setText(i18n::tr(m_securityKey ? "greeter.use-password" : "greeter.use-key"));
++    }
+     view.cancel->setVisible(waiting || question);
+     view.submit->setEnabled(!waiting && !starting && !unavailable);
+     view.submit->setText(
+@@ -662,10 +675,13 @@ namespace greeter {
+     status({});
+     bool accepted;
+     if (answer) {
++      if (m_securityKey && m_live.answer->value().empty()) {
++        return;
++      }
+       accepted = m_auth.answer(m_live.answer->value());
+       m_live.answer->setValue({});
+     } else if (m_mode == Mode::Lock) {
+-      accepted = m_auth.start(pam::installed(pam::kUnlockFingerprint));
++      accepted = m_auth.start(pam::installed(pam::kUnlockFingerprint), m_securityKey);
+     } else {
+       const auto& username = m_account == m_accounts.size() ? m_live.username->value() : m_accounts[m_account].name;
+       if (username.empty()) {
+diff --git a/greeter/src/prompt/prompt.h b/greeter/src/prompt/prompt.h
+index d6dc5592..3ae3bf78 100644
+--- a/greeter/src/prompt/prompt.h
++++ b/greeter/src/prompt/prompt.h
+@@ -66,6 +66,7 @@ namespace greeter {
+       Label* notice = nullptr;
+       Label* question = nullptr;
+       Input* answer = nullptr;
++      Button* method = nullptr;
+       Button* submit = nullptr;
+       Button* cancel = nullptr;
+       Flex* layoutRow = nullptr;
+@@ -112,6 +113,7 @@ namespace greeter {
+     std::unique_ptr<Node> m_detached;
+     InputDispatcher m_dispatcher;
+     AutoStart m_autoStart = AutoStart::OnFocus;
++    bool m_securityKey = false;
+     Stage m_stage = Stage::Ready;
+     std::uint64_t m_revision = 0;
+     const Mode m_mode;

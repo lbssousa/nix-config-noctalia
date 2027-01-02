@@ -180,11 +180,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798345921,
-        "narHash": "sha256-ce6qI5kSgEwhtVjfm6Hf9IRg2iPSXB5HSNiNTEXI/gY=",
+        "lastModified": 1798734344,
+        "narHash": "sha256-PLLaNhX4mtXdNgpSZ+y4q5UjIyvYwieFQmSo87pJEZ4=",
         "owner": "noctalia-dev",
         "repo": "luciole",
-        "rev": "d664822f8de220b2b9262e0adf960dabed0460b1",
+        "rev": "1a7032aeb92eb0ea888326a8dac8c7ca4b32a839",
         "type": "github"
       },
       "original": {
@@ -314,18 +314,20 @@
         "noctalia": "noctalia",
         "noctalia-greeter": "noctalia-greeter",
         "noctalia-secret-prompts": "noctalia-secret-prompts",
+        "pollen": "pollen",
         "umbriel": "umbriel"
       },
       "locked": {
-        "lastModified": 1798646245,
-        "narHash": "sha256-Zj5G4CyVeidQ5QEHDz37w+E49CeyOxDO24bBXaSg5WQ=",
+        "lastModified": 1798855673,
+        "narHash": "sha256-h8ha4VdgMVlSYt3RHNKW6BeKl+Dyf+UbdEekBATnPU8=",
         "owner": "lbssousa",
         "repo": "noctalia-nix",
-        "rev": "0704b253fab04b759291e3dbe9cb39a7ec8e663e",
+        "rev": "282122cf9a34af9c68289a34b6b0808f68e718cc",
         "type": "github"
       },
       "original": {
         "owner": "lbssousa",
+        "ref": "pollen",
         "repo": "noctalia-nix",
         "type": "github"
       }
@@ -395,6 +397,28 @@
       "original": {
         "owner": "lbssousa",
         "repo": "noctalia-secret-prompts",
+        "type": "github"
+      }
+    },
+    "pollen": {
+      "inputs": {
+        "nixpkgs": [
+          "noctalia-nix",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798853402,
+        "narHash": "sha256-+vLAYxk5rYDIWhyli8Jwv7HmL9xUNVvMrySkiV1Jp4o=",
+        "owner": "lbssousa",
+        "repo": "pollen",
+        "rev": "1633119790f9c72705d5327dcb36fd073ebba2dc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "lbssousa",
+        "ref": "nix-config",
+        "repo": "pollen",
         "type": "github"
       }
     },

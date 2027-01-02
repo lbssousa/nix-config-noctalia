@@ -14,10 +14,8 @@
 # (security/pam-policy.nix). A digital é uma pilha à parte, lida ao lado da senha:
 # o Pollen a usa quando existe /etc/pam.d/pollen-unlock-fingerprint.
 #
-# Na sessão Pollen ainda não há equivalente para: configuração da barra, dock e
-# plugins (home/desktop/noctalia.nix), página Segurança, SSH_ASKPASS gráfico,
-# PIN da chave na tela de bloqueio e o bloqueio da home do homed. O que falta
-# portar dos forks está em PROJETOS.md.
+# A tela de bloqueio permite alternar entre senha e chave FIDO2. Bloquear
+# a tela mantém a home aberta. As pendências da migração estão em PROJETOS.md.
 { inputs, ... }:
 {
   flake.modules.nixos.pollen =
@@ -27,6 +25,19 @@
       pkgs,
       ...
     }:
+    let
+      homeReady = import ../security/_home-ready.nix { inherit config lib pkgs; };
+      # Confira antes da leitura e na fase account, depois da autenticação.
+      requireHome = lib.mkIf ((config.my.homedUsers or { }) != { }) {
+        order = 100;
+        control = "requisite";
+        modulePath = "${pkgs.linux-pam}/lib/security/pam_exec.so";
+        args = [
+          "quiet"
+          "${homeReady}"
+        ];
+      };
+    in
     {
       options.my.pollen.enable = lib.mkEnableOption "a sessão Pollen Desktop ao lado da Noctalia";
 
@@ -34,6 +45,11 @@
         nixpkgs.overlays = lib.mkAfter [
           inputs.noctalia-nix.overlays.pollen
           (final: prev: {
+            # Remover quando noctalia-nix incorporar 403ca731 e f0a5d564.
+            pollen-greeter = prev.pollen-greeter.overrideAttrs (old: {
+              patches = (old.patches or [ ]) ++ [ ./pollen-greeter.patch ];
+            });
+
             # Sem a Noctalia, o noctalia-pinentry passa a vez ao do Pollen, que
             # sem sessão gráfica usa o pinentry-curses.
             pinentry-noctalia = final.writeShellScriptBin "pinentry-noctalia" ''
@@ -54,9 +70,18 @@
         services.displayManager.sessionPackages = [ pkgs.pollen-session ];
         systemd.packages = [ pkgs.pollen-session ];
 
+        # O helper só envia o PIN à pilha da chave. A senha continua em noctalia-lock.
+        security.pam.services.pollen-unlock-key =
+          lib.mkIf (config.security.pam.u2f.enable || (config.my.homedUsers or { }) != { })
+            {
+              text = lib.mkForce config.security.pam.services.noctalia-lock-key.text;
+            };
+
         # Só a digital: esta pilha não pode perguntar nada (a senha fica na
         # noctalia-lock), por isso sem pam_unix, chave FIDO2 nem homed.
         security.pam.services.pollen-unlock-fingerprint = lib.mkIf config.services.fprintd.enable {
+          rules.auth.home-ready = requireHome;
+          rules.account.home-ready = requireHome;
           fprintAuth = true;
           unixAuth = false;
           u2f.enable = false;

@@ -25,15 +25,15 @@ Situação conferida no código do Pollen em 01/01/2027 (`9eb1a0bc`). Os histór
 | Origem | Personalização | No Pollen | Onde entra |
 |---|---|---|---|
 | umbriel | regra `default_windowed_fullscreen` (web apps) | **portada** no fork (`feat/default-windowed-fullscreen`) | – |
-| greeter [#214](https://github.com/noctalia-dev/noctalia-greeter/pull/214) | contas do userdb (homed) na lista | falta: a lista lê só o `/etc/passwd`. **Bloqueia o `pollen-login` aqui**, todas as contas são do homed | `greeter/src/login/sessions.cpp` |
+| greeter [#214](https://github.com/noctalia-dev/noctalia-greeter/pull/214) | contas do userdb (homed) na lista | **portada** no fork (`403ca731`), com prioridade para contas locais. Falta validar o login em VM | `greeter/src/login/userdb.cpp` |
 | greeter | nomes completos | falta (mostra o nome de usuário) | `greeter/src/login/sessions.cpp` |
 | greeter [#241](https://github.com/noctalia-dev/noctalia-greeter/pull/241) | cadeado das sessões abertas, digital e chave para destrancá-las | falta | `greeter/src/login`, `greeter/src/prompt`; depende do `greetd-switch` |
 | greeter | suspender e sair autenticado | falta | `greeter/src/prompt` |
 | greeter | prompts PAM extras, senha expirada, layout e Caps Lock, VT em modo gráfico | já tem implementação própria; testar antes de portar | – |
 | greeter | último usuário | lembra a sessão por conta; conferir o usuário | `greeter/src/login/session_preferences.cpp` |
 | noctalia [#5960](https://github.com/noctalia-dev/noctalia/pull/5960) | digital ao lado da senha no bloqueio | já tem, pela pilha `pollen-unlock-fingerprint` (ligada em `pollen.nix`) | – |
-| noctalia | PIN da chave FIDO2 no bloqueio (`noctalia-lock-key`) | falta | `greeter/src/auth`, `greeter/src/prompt` |
-| noctalia | bloqueio da home do homed | falta | `greeter/src/lock` |
+| noctalia | PIN da chave FIDO2 no bloqueio (`noctalia-lock-key`) | **portado** no fork (`f0a5d564`). Alternância manual entre senha e chave. Falta testar com chave física | `greeter/src/auth`, `greeter/src/prompt` |
+| noctalia | bloqueio da home do homed ao bloquear a tela | adiado. A digital exige a home ativa antes e depois da leitura | `modules/nixos/desktop/pollen.nix` |
 | noctalia [#5961](https://github.com/noctalia-dev/noctalia/pull/5961) | Trocar usuário | falta | `desktop/shell/session` |
 | noctalia [#5559](https://github.com/noctalia-dev/noctalia/pull/5559), [#5531](https://github.com/noctalia-dev/noctalia/pull/5531) | página Segurança: digitais, chaves FIDO2, OpenPGP e SSH | falta | `settings/src/features` |
 | noctalia [#5898](https://github.com/noctalia-dev/noctalia/pull/5898) | cabeçalho comum dos prompts, "Usar senha", PIN e olho no polkit | falta; o agente agora é um processo à parte | `desktop/polkit`, `toolkit/ui` |
@@ -44,7 +44,7 @@ Situação conferida no código do Pollen em 01/01/2027 (`9eb1a0bc`). Os histór
 | noctalia [#5906](https://github.com/noctalia-dev/noctalia/pull/5906) | frases-senha no chaveiro | falta | `pinentry/` |
 | noctalia | tradução pt-BR | desktop, settings e greeter só têm `en.json` | `*/assets/translations` |
 
-Ordem sugerida: o userdb no greeter e depois o bloqueio (PIN e homed).
+O `noctalia-nix` da branch `pollen` ainda fixa o Pollen em `16331197`. Até incorporar os dois commits do greeter, `modules/nixos/desktop/pollen-greeter.patch` os aplica ao pacote. Remover o patch e o `overrideAttrs` correspondente ao atualizar essa revisão.
 
 ### PRs no upstream
 

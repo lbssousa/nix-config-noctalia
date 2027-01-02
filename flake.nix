@@ -6,7 +6,7 @@
     # com os patches dos forks de lbssousa, compilada e publicada no Cachix
     # lbssousa-noctalia pelo CI diário do próprio flake
     # (github.com/lbssousa/noctalia-nix).
-    noctalia-nix.url = "github:lbssousa/noctalia-nix";
+    noctalia-nix.url = "github:lbssousa/noctalia-nix/pollen";
     # O nixpkgs do sistema é o do noctalia-nix: só avança para revisões que o
     # CI dele já compilou, e as derivações da família Noctalia batem com as
     # do cache (nada de compilação local).
