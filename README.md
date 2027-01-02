@@ -246,6 +246,13 @@ expirada e VT em modo gráfico, `terminal.graphics`) fica fora do noctalia-nix: 
 um input daqui, e o CI do próprio fork o publica no mesmo Cachix, com o nixpkgs
 do noctalia-nix. O branch não é rebaseado todo dia: parte da release 0.10.3.
 
+O [**Pollen Desktop**](https://pollendesktop.com), sucessor da Noctalia, sai do
+mesmo flake e do mesmo Cachix, a partir do fork
+[lbssousa/pollen](https://github.com/lbssousa/pollen/tree/nix-config). Com
+`my.pollen.enable = true` num host, a sessão "Pollen" aparece na tela de login ao
+lado da atual (`modules/nixos/desktop/pollen.nix`); o que falta portar está em
+[PROJETOS.md](PROJETOS.md#trocar-a-noctalia-pelo-pollen-desktop).
+
 O `flake.nix` daqui segue o nixpkgs do noctalia-nix (`nixpkgs.follows`), e o
 overlay (`modules/flake/packages.nix`) só acrescenta o que é deste repositório:
 o wrapper da Noctalia (templates e ferramentas da página Segurança), o pinentry,

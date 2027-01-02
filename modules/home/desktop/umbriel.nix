@@ -22,7 +22,7 @@
       toml = pkgs.formats.toml { };
       cfg = config.my.umbriel;
 
-      noctalia = action: "spawn noctalia msg ${action}";
+      noctalia = action: "spawn ${cfg.shellMsg} ${action}";
       calculator = once (noctalia "panel-toggle samuelskovbakke/calculator-plus:panel");
       # Só os terminais são translúcidos: a tag "terminal" do Omarchy
       # (default/hypr/apps/terminals.lua) mais o console Quake. Os demais
@@ -210,7 +210,7 @@
           "Shift+Print" = once (noctalia "screenshot-fullscreen");
           "Mod+Ctrl+Alt+C" = once (noctalia "screenshot-region");
           "Mod+Print" = once (noctalia "screenshot-annotate");
-          "Alt+Print" = once "spawn noctalia msg plugin noctalia/screen_recorder:service all toggle";
+          "Alt+Print" = once (noctalia "plugin noctalia/screen_recorder:service all toggle");
 
           # Janelas
           "Mod+W" = once "window-close";
@@ -380,6 +380,11 @@
           type = lib.types.str;
           default = "ghostty";
           description = "Terminal aberto por Super+Return.";
+        };
+        shellMsg = lib.mkOption {
+          type = lib.types.str;
+          default = "noctalia msg";
+          description = "Comando que leva os atalhos à shell (nixos/desktop/pollen.nix o troca por um que atende também ao Pollen).";
         };
         consoleCommand = lib.mkOption {
           type = lib.types.str;

@@ -34,6 +34,7 @@ in
       m.homed
       # desktop
       m.session
+      m.pollen
       m.greetd-switch
       m.audio
       m.fonts
